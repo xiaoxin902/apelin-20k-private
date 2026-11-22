@@ -1,0 +1,199 @@
+name: Apelin rootless (private test)
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Published stable upstream tag, e.g. v0.4.10 (rebuild even if an artifact exists)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apelin-private-rootless
+  cancel-in-progress: false
+
+env:
+  MACOS_RUNNER: ${{ vars.APELIN_MACOS_RUNNER }}
+  XCODE_DIR: ${{ vars.APELIN_XCODE_DEVELOPER_DIR }}
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+      pending: ${{ steps.plan.outputs.pending }}
+      problems: ${{ steps.plan.outputs.problems }}
+    steps:
+      - name: Require a private repository and its default branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          repository="$(gh api "repos/$GITHUB_REPOSITORY")"
+          private="$(jq -r '.visibility == "private"' <<< "$repository")"
+          branch="$(jq -er '.default_branch' <<< "$repository")"
+          if [[ "$private" != true || "$GITHUB_REF" != "refs/heads/$branch" ]]; then
+            echo '::error::Run this workflow only on the default branch of a private repository.'
+            exit 1
+          fi
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Plan all published stable releases
+        id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_TAG: ${{ inputs.tag }}
+          PIPELINE_DIGEST: ${{ hashFiles('.github/workflows/apelin-rootless.yml', 'ci/plan.py') }}
+        run: |
+          python3 -B ci/plan.py
+          if grep -qx 'pending=true' "$GITHUB_OUTPUT" && [[ -z "$MACOS_RUNNER" ]]; then
+            echo '::error::Set the repository variable APELIN_MACOS_RUNNER to an available macOS runner label.'
+            exit 1
+          fi
+
+  report:
+    name: Report releases needing a reviewed patch
+    needs: plan
+    if: needs.plan.outputs.problems != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions: {}
+    steps:
+      - name: Fail on missing patches or moved tags
+        env:
+          PROBLEMS: ${{ needs.plan.outputs.problems }}
+        run: |
+          jq -r '.[] | "::error title=Apelin release::" + .' <<< "$PROBLEMS"
+          exit 1
+
+  build:
+    name: Build ${{ matrix.tag }} rootless
+    needs: plan
+    if: needs.plan.outputs.pending == 'true'
+    runs-on: ${{ vars.APELIN_MACOS_RUNNER }}
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: upstream
+    env:
+      TAG: ${{ matrix.tag }}
+      UPSTREAM_COMMIT: ${{ matrix.commit }}
+      PATCH_SHA256: ${{ matrix.patch_sha256 }}
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          path: patches
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: owngoal-dev/Apelin
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+          path: upstream
+      - name: Verify the upstream commit and apply the selected patch
+        env:
+          PATCH_FILE: ${{ matrix.patch }}
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$UPSTREAM_COMMIT" && -z "$(git status --porcelain)" ]] || {
+            echo '::error::Upstream checkout is not the clean selected commit.'; exit 1;
+          }
+          [[ "$PATCH_FILE" == "apelin-${TAG#v}-instructions-20k.patch" || "$PATCH_FILE" == apelin-0.4.10-instructions-20k.patch ]] || {
+            echo '::error::Unexpected patch basename.'; exit 1;
+          }
+          patch="../patches/$PATCH_FILE"
+          printf '%s  %s\n' "$PATCH_SHA256" "$patch" | shasum -a 256 -c -
+          git apply --check --index --whitespace=error-all "$patch" || {
+            echo "::error::$PATCH_FILE does not apply cleanly to $TAG; add a compatible version-specific patch."; exit 1;
+          }
+          git apply --index --whitespace=error-all "$patch"
+          git diff --cached --check
+      - name: Check Apple Silicon, Xcode and upstream SDK tier
+        run: |
+          [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
+            echo '::error::Select an Apple Silicon macOS runner for the official old-runtime test.'; exit 1;
+          }
+          if [[ -n "$XCODE_DIR" ]]; then
+            [[ -d "$XCODE_DIR" ]] || { echo '::error::Configured Xcode Developer directory does not exist.'; exit 1; }
+            export DEVELOPER_DIR="$XCODE_DIR"
+            printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version && xcodebuild -checkFirstLaunchStatus && xcrun --sdk macosx swift --version &&
+            xcrun --sdk iphonesimulator --show-sdk-version && make sdk-tier || {
+              echo '::error::Full Xcode, its first-launch setup, and the upstream iPhoneOS SDK tier are required (27.1+ at v0.4.10).'; exit 1;
+            }
+          [[ "$(make --no-print-directory print-version)" == "${TAG#v}" ]] || {
+            echo '::error::The source version disagrees with the release tag.'; exit 1;
+          }
+      - name: Install official packaging dependencies on the runner
+        run: |
+          formulae=()
+          command -v dpkg-deb >/dev/null || formulae+=(dpkg)
+          command -v ldid >/dev/null || formulae+=(ldid)
+          command -v zstd >/dev/null || formulae+=(zstd)
+          if (( ${#formulae[@]} )); then brew install "${formulae[@]}"; fi
+      - name: Run the official host test harness
+        run: make harness SWIFTPM_SCRATCH="${RUNNER_TEMP:?}/apelin-spm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${TAG}"
+      - name: Run the official old iOS runtime tests
+        run: make old-runtime
+      - name: Build and verify the official rootless target
+        run: |
+          derived="${RUNNER_TEMP:?}/apelin-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${TAG}"
+          printf 'DERIVED_DATA=%s\n' "$derived" >> "$GITHUB_ENV"
+          make deb-rootless CONFIGURATION=Release SKIP_HARNESS=1 DERIVED_DATA="$derived" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+      - name: Stage package, symbols and checksums
+        run: |
+          version="${TAG#v}"
+          deb="wiki.qaq.apelin_${version}_iphoneos-arm64.deb"
+          package="build/Packages/$deb"
+          [[ -s "$package" ]] && [[ "$(dpkg-deb -f "$package" Package)" == wiki.qaq.apelin ]] &&
+            [[ "$(dpkg-deb -f "$package" Version)" == "$version" ]] &&
+            [[ "$(dpkg-deb -f "$package" Architecture)" == iphoneos-arm64 ]] || {
+              echo '::error::The expected rootless package is missing or has unexpected control fields.'; exit 1;
+            }
+          bundle="${RUNNER_TEMP:?}/apelin-artifacts-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${TAG}"
+          mkdir "$bundle"
+          cp "$package" "${bundle:?}/$deb"
+          shopt -s nullglob
+          products="${DERIVED_DATA:?}/Build/Products/Release-iphoneos"
+          symbols=("$products"/*.dSYM)
+          files=("$deb" BUILD-INFO.txt)
+          if (( ${#symbols[@]} )); then
+            archive="Apelin_${version}_dSYMs.zip"
+            ( cd "$products"; zip -qry "${bundle:?}/$archive" ./*.dSYM )
+            files+=("$archive")
+          else
+            echo '::warning::The selected build produced no dSYM bundles.'
+          fi
+          {
+            printf 'Upstream: %s %s\nPatch SHA-256: %s\n' "$TAG" "$UPSTREAM_COMMIT" "$PATCH_SHA256"
+            xcodebuild -version
+            printf 'iPhoneOS SDK: %s\n' "$(xcrun --sdk iphoneos --show-sdk-version)"
+            printf 'Actions run: %s/%s/actions/runs/%s (attempt %s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+          } > "${bundle:?}/BUILD-INFO.txt"
+          ( cd "$bundle"; shasum -a 256 "${files[@]}" > SHA256SUMS; shasum -a 256 -c SHA256SUMS )
+          printf 'ARTIFACT_DIR=%s\n' "$bundle" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ env.ARTIFACT_DIR }}/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
+          overwrite: true

@@ -1,0 +1,437 @@
+Subject: [PATCH] Raise the per-scope custom instruction limits
+Base: owngoal-dev/Apelin v0.4.10 (55582a621ddc40e7d7cff13c8339669135a984f6)
+
+diff --git a/AGENTS.md b/AGENTS.md
+index 3c79053571f496d07e0bb0ce2e74cb325e9c70e0..7b44c8dc381d45fae46d5c6637e7507f60772733 100644
+--- a/AGENTS.md
++++ b/AGENTS.md
+@@ -4974,8 +4974,8 @@
+ never in the project, where a commit or another repository would take them:
+ `Instructions/global.md` and `Instructions/Projects/<projectID>.md` (a key of
+ letters, digits and hyphens, as a `projectID` is; a temporary chat has none),
+-plain UTF-8 text, trimmed, at most 2,000 characters each (`maximumCharacters`,
+-and 16 KB a file), so a change of both is about one delta's budget. The app
++plain UTF-8 text, trimmed, at most 20,000 Swift `Character`s per scope and
++128 KiB per file including the final LF (`CustomInstructionsStore`). The app
+ writes them, as mobile; apelin-agent, mobile too, only reads. MemoryStore's
+ discipline: every level opened without following a link, a file read only
+ when it is regular, singly linked, the caller's own and writable by no one
+@@ -5018,16 +5018,17 @@
+ elsewhere claiming to be them is not. One that does not read is said to be
+ saved but unreadable, never guessed at. A change while a chat is open is a
+ delta in its next message's `<system-state>`, each scope that changed
+-quoted whole (or `were cleared`, `cannot be read now`), kept apart from the
+-other sources' 4,000-character budget, and preceded by the ranking
+-paragraph when the snapshot had no section to say it; the system prompt
+-stays those bytes (`PromptCacheTests`, `UserInstructionsTests`).
++quoted whole (or `were cleared`, `cannot be read now`), even when both
++scopes change at full length. The 4,000-character budget applies only to
++other sources. The ranking paragraph comes first when the snapshot had no
++section to say it; the system prompt stays those bytes (`PromptCacheTests`,
++`UserInstructionsTests`).
+ 
+ The app (`Apelin/Interface/Settings/Instructions/`): Settings ▸ Agent ▸
+ Custom Instructions edits those for every chat (`InstructionsEditorController`:
+-a multi-line field with a count under it, `1,234/2,000`, spoken as "1,234 of
+-2,000 characters", Save, which waits while the text is over the limit
+-rather than cutting it, Clear Instructions, which asks first, and a footer
++a multi-line field with counts for trimmed characters and UTF-8 body bytes
++under it, both spoken by VoiceOver, Save, which waits while either limit is
++exceeded rather than cutting the text, Clear Instructions, which asks first, and a footer
+ saying what they are for and that they cannot change approvals or Apelin's
+ rules). The chat's More menu has Custom Instructions… — in a project's chat
+ in the Project group after Rename…, in General Chat after Compact… — which
+diff --git a/Apelin/Interface/Settings/Instructions/InstructionsEditorController.swift b/Apelin/Interface/Settings/Instructions/InstructionsEditorController.swift
+index e5a159d92c0dc1a54bd010cdb1396ee15cc134e7..88858c126ef6bf131741a101ac47e26b95b6a093 100644
+--- a/Apelin/Interface/Settings/Instructions/InstructionsEditorController.swift
++++ b/Apelin/Interface/Settings/Instructions/InstructionsEditorController.swift
+@@ -8,9 +8,9 @@
+ ///
+ /// The text is saved only while the file still holds what this page
+ /// loaded, so a second window cannot undo a newer save or a Clear; Clear
+-/// asks first. A count under the text says how much of the limit is used,
+-/// and Save waits while the text is over it rather than cutting what was
+-/// typed or pasted.
++/// asks first. The counts under the text show how much of each limit is
++/// used, and Save waits while either is exceeded rather than cutting what
++/// was typed or pasted.
+ final class InstructionsEditorController: TableController, UITextViewDelegate {
+     private enum Row: Hashable { case text, clear }
+ 
+@@ -88,6 +88,7 @@
+         counter.font = .preferredFont(forTextStyle: .footnote)
+         counter.adjustsFontForContentSizeCategory = true
+         counter.textAlignment = .natural
++        counter.numberOfLines = 0
+         let textCell = editorCell()
+         dataSource = DataSource(tableView: tableView) { _, _, row in
+             switch row {
+@@ -128,6 +129,7 @@
+             stack.topAnchor.constraint(equalTo: margins.topAnchor),
+             stack.bottomAnchor.constraint(equalTo: margins.bottomAnchor),
+             textView.widthAnchor.constraint(equalTo: stack.widthAnchor),
++            counter.widthAnchor.constraint(lessThanOrEqualTo: stack.widthAnchor),
+             textView.heightAnchor.constraint(greaterThanOrEqualToConstant: 180),
+         ])
+         return cell
+@@ -176,17 +178,21 @@
+         updateControls()
+     }
+ 
+-    /// The count, Save and the placeholder, as the text and the load stand.
++    /// The counts, Save and the placeholder, as the text and the load stand.
+     @objc private dynamic func updateControls() {
+         let text = textView.text ?? ""
+-        let count = text.trimmingCharacters(in: .whitespacesAndNewlines).count
++        let draft = CustomInstructionsStore.Draft(text)
++        let count = draft.characterCount
+         let limit = CustomInstructionsStore.maximumCharacters
+-        counter.text = "\(count.formatted())/\(limit.formatted())"
+-        counter.textColor = count > limit ? .systemRed : .secondaryLabel
+-        counter.accessibilityLabel = String(localized: "\(count) of \(limit) characters")
++        let bytes = draft.byteCount
++        let byteLimit = CustomInstructionsStore.maximumTextBytes
++        let byteUsage = String(localized: "\(bytes) of \(byteLimit) UTF-8 bytes")
++        let valid = draft.validationError == nil
++        counter.text = "\(count.formatted())/\(limit.formatted())\n\(byteUsage)"
++        counter.textColor = valid ? .secondaryLabel : .systemRed
++        counter.accessibilityLabel = String(localized: "\(count) of \(limit) characters") + "\n" + byteUsage
+         counter.isHidden = loaded == nil
+-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+-        saveItem.isEnabled = !saving && loaded.map { $0 != trimmed } == true && count <= limit
++        saveItem.isEnabled = !saving && valid && loaded.map { $0 != draft.text } == true
+         placeholder.isHidden = !text.isEmpty
+         textView.accessibilityHint = placeholder.isHidden ? nil : placeholder.text
+     }
+diff --git a/Apelin/Resources/Localizable.xcstrings b/Apelin/Resources/Localizable.xcstrings
+index 0542003164e4f03f9e77836850129dfb0c8afd02..43bf3cea237c0b142f005a6f776b3b24f55d3612 100644
+--- a/Apelin/Resources/Localizable.xcstrings
++++ b/Apelin/Resources/Localizable.xcstrings
+@@ -92648,6 +92648,89 @@
+         }
+       }
+     },
++    "%lld of %lld UTF-8 bytes" : {
++      "extractionState" : "manual",
++      "localizations" : {
++        "en" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld of %lld UTF-8 bytes"
++          }
++        },
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld من %lld بايت بترميز UTF-8"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld von %lld UTF-8-Bytes"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld de %lld bytes UTF-8"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld sur %lld octets UTF-8"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld di %lld byte UTF-8"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "UTF-8で%2$lldバイト中%1$lldバイト"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "UTF-8 %2$lld바이트 중 %1$lld바이트"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld de %lld bytes UTF-8"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld из %lld байт UTF-8"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "%lld trên %lld byte UTF-8"
++          }
++        },
++        "zh-Hans" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "已用 %1$lld 个 UTF-8 字节，上限 %2$lld 个"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "已用 %1$lld 個 UTF-8 位元組，上限 %2$lld 個"
++          }
++        }
++      }
++    },
+     "Clear Instructions?" : {
+       "extractionState" : "manual",
+       "localizations" : {
+diff --git a/Documents/Releases/0.4.10.md b/Documents/Releases/0.4.10.md
+index b7f835662b79a3436b418f88e8a0be79517f3c1f..5fbe4ddcfec4e63b31365fd4d842e582bdbe6452 100644
+--- a/Documents/Releases/0.4.10.md
++++ b/Documents/Releases/0.4.10.md
+@@ -1,7 +1,7 @@
+ Apelin 0.4.10 adds custom instructions for all chats and each project, publishes release packages directly to a GitHub Release, imports skills from GitHub, and includes `otool` and `ar` in newly set up toolchains.
+ 
+ - Every project Apelin made required iOS 16.0 and set `firmware (>= 16.0)` in its package, so a tweak or command-line tool could not be installed on an iOS 15 device without editing the package's `control` file by hand, even when the code could run there. A C or Objective-C project can now set the deployment target as low as `15.0` in `apelin-project.json` (or you can ask the agent to change it), which sets `firmware (>= 15.0)` in its package. New projects still start at 16.0, Apelin itself still requires iOS 16.0, and Swift projects still require 16.0; the project check explains that the Command Line Tools lack the Xcode libraries Swift needs on iOS 15.
+-- To give the agent standing preferences (such as how to reply or what to check first), you had to repeat them in every chat or put an `AGENTS.md` file in each project. You can now write instructions for every chat (up to 2,000 characters) in Settings ▸ Agent ▸ Custom Instructions, and set a project's own instructions from a chat's More menu ▸ Custom Instructions…, which also shows everything that chat loads (All Chats, This Project, and the project's `AGENTS.md` or `CLAUDE.md` read-only). An open chat picks up changes with your next message; project instructions override instructions for all chats where they disagree, and both come before `AGENTS.md` or `CLAUDE.md`, without changing approvals or Apelin's rules.
++- To give the agent standing preferences (such as how to reply or what to check first), you had to repeat them in every chat or put an `AGENTS.md` file in each project. You can now write instructions for every chat (up to 2,000 characters in the official release) in Settings ▸ Agent ▸ Custom Instructions, and set a project's own instructions from a chat's More menu ▸ Custom Instructions…, which also shows everything that chat loads (All Chats, This Project, and the project's `AGENTS.md` or `CLAUDE.md` read-only). An open chat picks up changes with your next message; project instructions override instructions for all chats where they disagree, and both come before `AGENTS.md` or `CLAUDE.md`, without changing approvals or Apelin's rules. With the 20k source patch, each scope supports up to 20,000 Swift characters and 128 KiB per UTF-8 file, including the final newline.
+ - On every toolchain Apelin set up, `otool` failed with `can't find or exec … otool-classic` and `ar` with the `s` flag (`ar rcs`) failed with `internal ranlib command failed`, so neither you nor the agent could inspect a binary with `otool` or build a static library with `ar`. Toolchains set up in this version include both. A toolchain set up earlier keeps building as before and notes under its name in Settings ▸ Toolchains: "From an earlier setup. Set it up again to add otool and ar." (or for Command Line Tools 27.0, which Apple no longer offers, "Set up 27.2 to add otool and ar."). To get them, set that release up again from Settings ▸ Toolchains ▸ + so it appears beside the old one, switch your projects to it, and remove the old toolchain when nothing uses it; until then, `libtool -static -o` makes an archive on the old toolchain.
+ - When the agent confirmed that a tweak loaded, it listened for only 15 seconds (or 30 with a respring), so a tweak targeting a process that starts on demand (such as a daemon launched when a Mac connects or an app you open) could not be confirmed, tapping Stop did not cancel the check, and a tweak that failed to load could not be told apart from a process that never started. The agent now tells you what to start before listening for up to 3 minutes, finishes as soon as it hears the tweak's marker, stops immediately when you tap Stop, and reports whether the target process ran during the check or was already running and needs a restart.
+ - Publishing packages for a source that reads GitHub Releases (such as `apt.owngoal.dev`) meant creating the release on GitHub by hand, or rebuilding on GitHub Actions, which produced a different package from the one you built and tested on your device, and one whose crashes Apelin cannot symbolicate. Choose Publish to GitHub Release on the distribution page (Distribute… ▸ Packages) or in the build page's Distribute menu (or ask the agent) to publish your on-device release builds as they were built, RootHide and rootless together, to release `v<version>` of the project's GitHub repository, tagged at the pushed commit with a `SHA256SUMS` file. It requires Sign In with GitHub in Settings ▸ Git, asks you to confirm the repository, tag, commit, and packages first, never moves a tag already on another commit, and does nothing if the same packages are published again.
+diff --git a/Documents/Research/Device-Validation.md b/Documents/Research/Device-Validation.md
+index e7a67eea982873ef7942788f59cb213b93d6274c..186560a1ac175f16fa92fd7fdc24c75ba5ddbb31 100644
+--- a/Documents/Research/Device-Validation.md
++++ b/Documents/Research/Device-Validation.md
+@@ -1452,9 +1452,13 @@
+       on the iOS 26.4 vphones, the 0.4.10 record below). On an
+       iPhone and an iPad vphone: Settings ▸ Agent ▸ Custom Instructions
+       saves "Check my premises first; say when the evidence is thin.", the
+-      count under the field and VoiceOver reading it as "… of 2,000
+-      characters", Save off past 2,000 characters (a long paste kept whole,
+-      not cut). A new chat in General Chat follows it (asked a question
++      count under the field and VoiceOver reading it as "… of 20,000
++      characters" followed by the UTF-8 byte count. In the patched build,
++      Save accepts 20,000 ordinary Chinese characters and turns off at
++      20,001. A paste of emoji with multiple scalars per character can hit
++      the byte limit first: Save accepts 131,071 trimmed body bytes, but not
++      131,072 (the file includes the final LF). Neither paste is cut.
++      A new chat in General Chat follows it (asked a question
+       with a shaky premise, it questions the premise), and More ▸ Custom
+       Instructions… there shows All Chats alone. In a tweak project's chat,
+       More ▸ Custom Instructions… shows All Chats, This Project and, under
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgent/Session/PromptState.swift b/Packages/ApelinAgent/Sources/ApelinAgent/Session/PromptState.swift
+index 0cfe9fcf7d05263d69c55c3331cfc619f55d4c62..c588ed31bcfb820e114283ca2b9f1de178a27c07 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgent/Session/PromptState.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgent/Session/PromptState.swift
+@@ -26,8 +26,8 @@
+     static let maximumQuoted = 300
+     /// Project instructions longer than this are named as changed, not quoted.
+     static let maximumInstructions = 2000
+-    /// A delta longer than this names the sources that changed and where
+-    /// to read them.
++    /// When a delta exceeds this budget, name the other sources that
++    /// changed and where to read them. User instructions are separate.
+     static let maximumDelta = 4000
+ 
+     /// `toolExtensions`: the extensions whose tools the session offers now,
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgent/Session/UserInstructions.swift b/Packages/ApelinAgent/Sources/ApelinAgent/Session/UserInstructions.swift
+index 56b0bea5cb58947396e4d555c99db95d0ca18802..4c2a13609d004a97d8d8c8fdf9aa502be284674c 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgent/Session/UserInstructions.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgent/Session/UserInstructions.swift
+@@ -76,9 +76,9 @@
+ 
+     // MARK: - Deltas
+ 
+-    /// One entry per scope that changed, each quoted whole: a scope holds at
+-    /// most `CustomInstructionsStore.maximumCharacters`, so both together
+-    /// are about one delta's budget, kept apart from the other sources'
++    /// One entry per scope that changed, each quoted whole. The store's
++    /// character and byte limits bound each scope independently; these
++    /// entries can exceed the budget for other sources
+     /// (`PromptState.changes(since:)`). When the system prompt showed none,
+     /// the rules come first.
+     func changes(since old: UserInstructions) -> [String] {
+diff --git a/Packages/ApelinAgent/Tests/ApelinAgentTests/UserInstructionsTests.swift b/Packages/ApelinAgent/Tests/ApelinAgentTests/UserInstructionsTests.swift
+index 38fde5cbe4778ff0ac2bd01afcbf128760d1ab6f..8c0a7fe09ddd882ed905becc920c0276c75f5c41 100644
+--- a/Packages/ApelinAgent/Tests/ApelinAgentTests/UserInstructionsTests.swift
++++ b/Packages/ApelinAgent/Tests/ApelinAgentTests/UserInstructionsTests.swift
+@@ -116,16 +116,19 @@
+ 
+         // At their bound, both are quoted whole however much else changed,
+         // and the rest is named, not quoted.
+-        let most = String(repeating: "规", count: CustomInstructionsStore.maximumCharacters)
+-        let full = UserInstructions(allChats: .text(most), project: .text(most))
++        let global = String(repeating: "规", count: CustomInstructionsStore.maximumCharacters)
++        let project = String(repeating: "☀️", count: CustomInstructionsStore.maximumCharacters)
++        #expect(global.count == 20_000 && project.count == 20_000)
++        #expect(global.count > PromptState.maximumDelta && project.count > PromptState.maximumDelta)
++        let full = UserInstructions(allChats: .text(global), project: .text(project))
+         let before = PromptState(instructions: nil, userInstructions: saved, skills: [], memory: [], environment: "# Environment\n- a", buildSystem: .apelin)
+         var after = before
+         after.userInstructions = full
+         after.environment = "# Environment\n" + (0 ..< 400).map { "- line \($0)" }.joined(separator: "\n")
+         let changes = after.changes(since: before)
+         #expect(changes == [
+-            "the user's instructions for all conversations are now:\n" + most,
+-            "the user's instructions for this project are now:\n" + most,
++            "the user's instructions for all conversations are now:\n" + global,
++            "the user's instructions for this project are now:\n" + project,
+             "environment: changed; apelin_toolchain_list and apelin_sdk_list answer it.",
+         ])
+     }
+diff --git a/Packages/ApelinKit/Sources/ApelinCore/CustomInstructions.swift b/Packages/ApelinKit/Sources/ApelinCore/CustomInstructions.swift
+index b32973f4ef846da24dbf5acb215f5c26b672da53..c506c0a9564df56534d528443d7e7ee7701112d2 100644
+--- a/Packages/ApelinKit/Sources/ApelinCore/CustomInstructions.swift
++++ b/Packages/ApelinKit/Sources/ApelinCore/CustomInstructions.swift
+@@ -48,8 +48,9 @@
+ ///     Instructions/Projects/<projectID>.md  one project's
+ ///
+ /// The app writes them, as mobile; apelin-agent, mobile too, only reads.
+-/// Each is UTF-8 text of at most `maximumCharacters`, so a change of both
+-/// fits a `<system-state>` delta whole. A file is read only when it is
++/// Each is UTF-8 text bounded by `maximumCharacters` and `maximumBytes`.
++/// A session quotes a change of either scope whole, outside the budget for
++/// other prompt changes. A file is read only when it is
+ /// regular, singly linked, the caller's own and writable by no one else;
+ /// no link is followed at any level. A save replaces the file atomically,
+ /// under a lock, and only while it still holds what the editor loaded, so
+@@ -58,9 +59,11 @@
+ /// replaced by an empty one.
+ public struct CustomInstructionsStore: Sendable {
+     /// Each scope's limit, in characters as Swift counts them.
+-    public static let maximumCharacters = 2000
++    public static let maximumCharacters = 20_000
+     /// The most a file may hold, whatever its characters.
+-    public static let maximumBytes = 16 * 1024
++    public static let maximumBytes = 128 * 1024
++    /// The most a saved body may hold, leaving one byte for its final LF.
++    public static let maximumTextBytes = maximumBytes - 1
+     public static let folderName = "Instructions"
+     static let globalFile = "global.md"
+     static let projectsFolder = "Projects"
+@@ -149,17 +152,38 @@
+ 
+     // MARK: - Writing
+ 
++    /// The normalized draft, with the same counts and validation for the
++    /// editor and for `save`.
++    public struct Draft {
++        public let text: String
++        public let characterCount: Int
++        public let byteCount: Int
++
++        public init(_ text: String) {
++            let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
++            self.text = trimmed
++            characterCount = trimmed.count
++            byteCount = trimmed.utf8.count
++        }
++
++        public var validationError: CustomInstructionsError? {
++            if text.utf8.contains(0) { return .invalidContent }
++            if characterCount > CustomInstructionsStore.maximumCharacters || byteCount > CustomInstructionsStore.maximumTextBytes {
++                return .tooLong
++            }
++            return nil
++        }
++    }
++
+     /// Saves `text` for `scope`, trimmed; empty text clears it. Refused with
+     /// `changed` unless the file still holds `previous`, what the editor
+     /// loaded ("" for none).
+     public func save(_ text: String, for scope: InstructionsScope, replacing previous: String) throws {
+         guard let name = Self.fileName(scope) else { throw CustomInstructionsError.invalidProject }
+-        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
++        let draft = Draft(text)
++        if let error = draft.validationError { throw error }
++        let text = draft.text
+         let expected = previous.trimmingCharacters(in: .whitespacesAndNewlines)
+-        guard !text.utf8.contains(0) else { throw CustomInstructionsError.invalidContent }
+-        guard text.count <= Self.maximumCharacters, text.utf8.count < Self.maximumBytes else {
+-            throw CustomInstructionsError.tooLong
+-        }
+         _ = try locked(making: true) { instructions in
+             guard let directory = try Self.directory(for: scope, in: instructions, making: true) else {
+                 throw CustomInstructionsError.unsafeFile
+diff --git a/Packages/ApelinKit/Tests/ApelinCoreTests/CustomInstructionsStoreTests.swift b/Packages/ApelinKit/Tests/ApelinCoreTests/CustomInstructionsStoreTests.swift
+index ef43d278d05e41aae24e2ad0223ef32090693c4c..8a8573672dfb26b58573bb2c95b012b992b95de4 100644
+--- a/Packages/ApelinKit/Tests/ApelinCoreTests/CustomInstructionsStoreTests.swift
++++ b/Packages/ApelinKit/Tests/ApelinCoreTests/CustomInstructionsStoreTests.swift
+@@ -41,7 +41,9 @@
+         let root = try temporaryDirectory()
+         defer { try? FileManager.default.removeItem(at: root) }
+         let store = CustomInstructionsStore(root: root)
+-        let most = String(repeating: "规", count: CustomInstructionsStore.maximumCharacters)
++        XCTAssertEqual(CustomInstructionsStore.maximumCharacters, 20_000)
++        let most = String(repeating: "规", count: 20_000)
++        XCTAssertEqual(CustomInstructionsStore.Draft(most + "x").validationError, .tooLong)
+         try store.save(most, for: .allChats, replacing: "")
+         XCTAssertEqual(store.read(.allChats), .text(most))
+         XCTAssertThrowsError(try store.save(most + "x", for: .allChats, replacing: most)) {
+@@ -70,6 +72,54 @@
+             try bytes.write(to: file(root, "global.md"))
+             XCTAssertEqual(store.read(.allChats), .unreadable)
+         }
++    }
++
++    func testProjectInstructionsCountEmojiAsSwiftCharacters() throws {
++        let root = try temporaryDirectory()
++        defer { try? FileManager.default.removeItem(at: root) }
++        let store = CustomInstructionsStore(root: root)
++        let scope = InstructionsScope.project(projectID)
++        let most = String(repeating: "☀️", count: 20_000)
++        let draft = CustomInstructionsStore.Draft(" \n" + most + "\n ")
++        XCTAssertEqual(draft.characterCount, 20_000)
++        XCTAssertEqual(draft.byteCount, 120_000)
++        XCTAssertNil(draft.validationError)
++        try store.save(" \n" + most + "\n ", for: scope, replacing: "")
++        XCTAssertEqual(store.read(scope), .text(most))
++        XCTAssertThrowsError(try store.save(most + "☀️", for: scope, replacing: most)) {
++            XCTAssertEqual($0 as? CustomInstructionsError, .tooLong)
++        }
++        XCTAssertEqual(try store.load(scope).text, most)
++    }
++
++    func testUTF8ByteLimitIncludesTheFinalNewline() throws {
++        let root = try temporaryDirectory()
++        defer { try? FileManager.default.removeItem(at: root) }
++        let store = CustomInstructionsStore(root: root)
++        let global = file(root, "global.md")
++        let limit = 128 * 1024
++        XCTAssertEqual(CustomInstructionsStore.maximumBytes, limit)
++        XCTAssertEqual(CustomInstructionsStore.maximumTextBytes, limit - 1)
++        let emoji = "👩🏽‍💻"
++        let (count, spare) = (limit - 1).quotientAndRemainder(dividingBy: emoji.utf8.count)
++        let body = String(repeating: emoji, count: count) + String(repeating: "x", count: spare)
++        let draft = CustomInstructionsStore.Draft(body)
++        XCTAssertLessThan(draft.characterCount + 1, CustomInstructionsStore.maximumCharacters)
++        XCTAssertEqual(draft.byteCount, limit - 1)
++        XCTAssertNil(draft.validationError)
++        try store.save(body, for: .allChats, replacing: "")
++        XCTAssertEqual(try Data(contentsOf: global), Data((body + "\n").utf8))
++        XCTAssertEqual(store.read(.allChats), .text(body))
++
++        let tooManyBytes = body + "x"
++        XCTAssertEqual(CustomInstructionsStore.Draft(tooManyBytes).validationError, .tooLong)
++        XCTAssertThrowsError(try store.save(tooManyBytes, for: .allChats, replacing: body)) {
++            XCTAssertEqual($0 as? CustomInstructionsError, .tooLong)
++        }
++        XCTAssertEqual(store.read(.allChats), .text(body))
++        // A well-formed file one byte over the cap still does not read.
++        try Data((tooManyBytes + "\n").utf8).write(to: global)
++        XCTAssertEqual(store.read(.allChats), .unreadable)
+     }
+ 
+     func testALinkAHardLinkAnotherOwnerOrAWritableFileIsNotReadAndTheLoadSetsItAside() throws {
