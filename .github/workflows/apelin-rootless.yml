@@ -47,6 +47,8 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Test release planning offline
+        run: python3 -B -m unittest ci.test_plan
       - name: Plan all published stable releases
         id: plan
         env:
@@ -93,6 +95,8 @@ jobs:
       TAG: ${{ matrix.tag }}
       UPSTREAM_COMMIT: ${{ matrix.commit }}
       PATCH_SHA256: ${{ matrix.patch_sha256 }}
+      PERSONA_FILE: ${{ matrix.persona_patch }}
+      PERSONA_SHA256: ${{ matrix.persona_sha256 }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -107,7 +111,7 @@ jobs:
           ref: ${{ matrix.commit }}
           persist-credentials: false
           path: upstream
-      - name: Verify the upstream commit and apply the selected patch
+      - name: Verify the upstream commit and apply the selected patches in order
         env:
           PATCH_FILE: ${{ matrix.patch }}
         run: |
@@ -115,14 +119,26 @@ jobs:
             echo '::error::Upstream checkout is not the clean selected commit.'; exit 1;
           }
           [[ "$PATCH_FILE" == "apelin-${TAG#v}-instructions-20k.patch" || "$PATCH_FILE" == apelin-0.4.10-instructions-20k.patch ]] || {
-            echo '::error::Unexpected patch basename.'; exit 1;
+            echo '::error::Unexpected 20k patch basename.'; exit 1;
           }
-          patch="../patches/$PATCH_FILE"
-          printf '%s  %s\n' "$PATCH_SHA256" "$patch" | shasum -a 256 -c -
-          git apply --check --index --whitespace=error-all "$patch" || {
-            echo "::error::$PATCH_FILE does not apply cleanly to $TAG; add a compatible version-specific patch."; exit 1;
+          [[ ( -z "$PERSONA_FILE" && -z "$PERSONA_SHA256" ) ||
+              ( "$PERSONA_FILE" == "apelin-${TAG#v}-ai-persona.patch" && -n "$PERSONA_SHA256" ) ]] || {
+            echo '::error::Unexpected AI persona patch selection.'; exit 1;
           }
-          git apply --index --whitespace=error-all "$patch"
+          apply_patch() {
+            local filename="$1" digest="$2" patch
+            patch="../patches/${filename:?}"
+            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Invalid patch digest.'; exit 1; }
+            printf '%s  %s\n' "$digest" "$patch" | shasum -a 256 -c -
+            git apply --check --index --whitespace=error-all "$patch" || {
+              echo "::error::$filename does not apply cleanly to $TAG in the selected order; review the version-specific patch."; exit 1;
+            }
+            git apply --index --whitespace=error-all "$patch"
+          }
+          apply_patch "$PATCH_FILE" "$PATCH_SHA256"
+          if [[ -n "$PERSONA_FILE" ]]; then
+            apply_patch "$PERSONA_FILE" "$PERSONA_SHA256"
+          fi
           git diff --cached --check
       - name: Check Apple Silicon, Xcode and upstream SDK tier
         run: |
@@ -182,7 +198,9 @@ jobs:
             echo '::warning::The selected build produced no dSYM bundles.'
           fi
           {
-            printf 'Upstream: %s %s\nPatch SHA-256: %s\n' "$TAG" "$UPSTREAM_COMMIT" "$PATCH_SHA256"
+            printf 'Upstream: %s %s\n20k patch SHA-256: %s\n' "$TAG" "$UPSTREAM_COMMIT" "$PATCH_SHA256"
+            printf 'AI persona patch: %s\n' "${PERSONA_FILE:-not selected}"
+            if [[ -n "$PERSONA_FILE" ]]; then printf 'AI persona patch SHA-256: %s\n' "$PERSONA_SHA256"; fi
             xcodebuild -version
             printf 'iPhoneOS SDK: %s\n' "$(xcrun --sdk iphoneos --show-sdk-version)"
             printf 'Actions run: %s/%s/actions/runs/%s (attempt %s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
