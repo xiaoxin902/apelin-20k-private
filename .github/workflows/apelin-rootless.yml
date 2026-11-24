@@ -140,6 +140,13 @@ jobs:
             apply_patch "$PERSONA_FILE" "$PERSONA_SHA256"
           fi
           git diff --cached --check
+      - name: Verify upstream translation coverage
+        run: |
+          if [[ -f Scripts/check-translations.py ]]; then
+            python3 Scripts/check-translations.py Apelin Widgets || {
+              echo '::error::Upstream translation check failed. Complete the translations before building.'; exit 1;
+            }
+          fi
       - name: Check Apple Silicon, Xcode and upstream SDK tier
         run: |
           [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {

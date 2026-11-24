@@ -7,7 +7,9 @@ uses its real git apply --index checks before building.
 
 import hashlib
 import re
+import runpy
 import sys
+import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -107,6 +109,22 @@ def main(snapshot):
     if replay(PERSONA, final, reverse=True) != base:
         raise ValueError("removing persona did not restore the 20k state")
     print("Verified official source → 20k → persona; persona rollback restores 20k.")
+
+    # Use the same catalog checker as make check, without the InfoPlist
+    # .strings pass that requires Apple plutil. Check the actual patched bytes.
+    check_catalog = runpy.run_path(str(snapshot / "Scripts/check-translations.py"))["check_catalog"]
+    with tempfile.TemporaryDirectory() as directory:
+        for name, body in sorted(final.items()):
+            if not name.endswith(".xcstrings") or body == original[name] or body is None:
+                continue
+            catalog = Path(directory) / Path(name).name
+            catalog.write_bytes(body)
+            problems = check_catalog(catalog)
+            if problems:
+                for problem in problems:
+                    print(problem.replace(str(catalog), name, 1), file=sys.stderr)
+                raise SystemExit(65)
+    print("The upstream checker accepts all patched string catalogs.")
 
 
 if __name__ == "__main__":

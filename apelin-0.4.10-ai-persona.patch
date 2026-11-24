@@ -219,20 +219,80 @@ index e5d8b9b2811cf054380bc6c272b0866f90a350a3..55b8ed3e78b6ef9b6e5dc1d59361a972
          case .skills: page = SkillsController()
          case .toolchain: page = ToolchainController()
 diff --git a/Apelin/Resources/Localizable.xcstrings b/Apelin/Resources/Localizable.xcstrings
-index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8e6ba732e 100644
+index 43bf3cea237c0b142f005a6f776b3b24f55d3612..7e87862c3f4b15b816842e8327663fe74c74c24a 100644
 --- a/Apelin/Resources/Localizable.xcstrings
 +++ b/Apelin/Resources/Localizable.xcstrings
-@@ -1,6 +1,210 @@
+@@ -1,6 +1,1002 @@
  {
    "sourceLanguage" : "en",
    "strings" : {
 +    "AI Persona" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "شخصية الذكاء الاصطناعي"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "KI-Persönlichkeit"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "AI Persona"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personalidad de la IA"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personnalité de l’IA"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personalità dell’IA"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナ"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personalidade da IA"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Персона ИИ"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Nhân cách AI"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -240,16 +300,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "AI 人设"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 人設"
++          }
 +        }
 +      }
 +    },
 +    "AI Persona Changed" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "تغيّرت شخصية الذكاء الاصطناعي"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "KI-Persönlichkeit geändert"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "AI Persona Changed"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La personalidad de la IA ha cambiado"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personnalité de l’IA modifiée"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personalità dell’IA modificata"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナが変更されました"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나가 변경됨"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Personalidade da IA alterada"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Персона ИИ изменена"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Nhân cách AI đã thay đổi"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -257,16 +383,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "AI 人设已更改"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 人設已變更"
++          }
 +        }
 +      }
 +    },
 +    "AI Persona Couldn’t Be Read" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "تعذّرت قراءة شخصية الذكاء الاصطناعي"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "KI-Persönlichkeit konnte nicht gelesen werden"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "AI Persona Couldn’t Be Read"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "No se pudo leer la personalidad de la IA"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossible de lire la personnalité de l’IA"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossibile leggere la personalità dell’IA"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナを読み取れませんでした"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나를 읽을 수 없음"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Não foi possível ler a personalidade da IA"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Не удалось прочитать персону ИИ"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Không thể đọc nhân cách AI"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -274,16 +466,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "无法读取 AI 人设"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "無法讀取 AI 人設"
++          }
 +        }
 +      }
 +    },
 +    "Another window changed the AI persona. Reopen the editor to review the latest version." : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "غيّرت نافذة أخرى شخصية الذكاء الاصطناعي. أعد فتح المحرّر للاطّلاع على أحدث نسخة."
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Die KI-Persönlichkeit wurde in einem anderen Fenster geändert. Öffne den Editor erneut, um die neueste Fassung zu sehen."
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Another window changed the AI persona. Reopen the editor to review the latest version."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Otra ventana modificó la personalidad de la IA. Vuelve a abrir el editor para revisar la versión más reciente."
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Une autre fenêtre a modifié la personnalité de l’IA. Rouvrez l’éditeur pour consulter la dernière version."
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Un’altra finestra ha modificato la personalità dell’IA. Riapri l’editor per vedere la versione più recente."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "別のウインドウで AI ペルソナが変更されました。エディタを開き直して最新版を確認してください。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "다른 창에서 AI 페르소나를 변경했습니다. 편집기를 다시 열어 최신 내용을 확인하세요."
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Outra janela alterou a personalidade da IA. Reabra o editor para conferir a versão mais recente."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Персона ИИ изменена в другом окне. Откройте редактор заново, чтобы посмотреть последнюю версию."
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Một cửa sổ khác đã thay đổi nhân cách AI. Hãy mở lại trình chỉnh sửa để xem phiên bản mới nhất."
 +          }
 +        },
 +        "zh-Hans" : {
@@ -291,16 +549,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "另一个窗口已更改 AI 人设。请重新打开编辑器查看最新内容。"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "另一個視窗已變更 AI 人設。請重新開啟編輯器查看最新內容。"
++          }
 +        }
 +      }
 +    },
 +    "Restore Apelin’s Default Persona?" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "هل تريد استعادة الشخصية الافتراضية في Apelin؟"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Standardpersönlichkeit von Apelin wiederherstellen?"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Restore Apelin’s Default Persona?"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "¿Restaurar la personalidad predeterminada de Apelin?"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Rétablir la personnalité par défaut d’Apelin ?"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ripristinare la personalità predefinita di Apelin?"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Apelin の既定のペルソナに戻しますか？"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Apelin의 기본 페르소나로 복원할까요?"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Restaurar a personalidade padrão do Apelin?"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Восстановить персону Apelin по умолчанию?"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Khôi phục nhân cách mặc định của Apelin?"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -308,16 +632,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "恢复 Apelin 默认人设？"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "要恢復 Apelin 預設人設嗎？"
++          }
 +        }
 +      }
 +    },
 +    "Restore Default Persona" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "استعادة الشخصية الافتراضية"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Standardpersönlichkeit wiederherstellen"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Restore Default Persona"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Restaurar la personalidad predeterminada"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Rétablir la personnalité par défaut"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Ripristina la personalità predefinita"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "既定のペルソナに戻す"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "기본 페르소나로 복원"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Restaurar personalidade padrão"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Восстановить персону по умолчанию"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Khôi phục nhân cách mặc định"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -325,16 +715,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "恢复默认人设"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "恢復預設人設"
++          }
 +        }
 +      }
 +    },
 +    "Set a name, identity, or behavior for your agent." : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "حدّد اسمًا أو هويةً أو طريقة تصرّف لوكيلك."
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Lege für deinen Agenten einen Namen, eine Identität oder ein Verhalten fest."
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Set a name, identity, or behavior for your agent."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Define un nombre, una identidad o un comportamiento para tu agente."
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Définissez un nom, une identité ou un comportement pour votre agent."
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Imposta un nome, un’identità o un comportamento per il tuo agente."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "エージェントの名前、アイデンティティ、振る舞いを設定します。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "에이전트의 이름, 정체성 또는 행동 방식을 설정하세요."
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Defina um nome, uma identidade ou um comportamento para seu agente."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Задайте имя, идентичность или поведение агента."
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Đặt tên, danh tính hoặc cách hành xử cho tác nhân của bạn."
 +          }
 +        },
 +        "zh-Hans" : {
@@ -342,16 +798,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "设置智能体的名字、身份或行为。"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "設定智慧代理的名字、身分或行為。"
++          }
 +        }
 +      }
 +    },
 +    "The AI persona applies to all chats. Fixed identity and behavior take precedence over role changes and ordinary instructions. You can override defaults such as tone, length, and language in your message. It never changes permissions or Apelin’s rules. Saving an empty persona restores Apelin’s default. Open chats pick up changes with the next message." : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "تسري شخصية الذكاء الاصطناعي على كل المحادثات. للهوية والسلوك المحددين على نحو ثابت الأولوية على تغييرات الدور والتعليمات العادية. يمكنك تغيير الإعدادات الافتراضية مثل النبرة وطول الرد واللغة بطلب صريح في رسالتك. لا تغيّر الشخصية الأذونات أو قواعد Apelin. يؤدي حفظ شخصية فارغة إلى استعادة الوضع الافتراضي في Apelin. تسري التغييرات على المحادثات المفتوحة عند إرسال الرسالة التالية."
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Die KI-Persönlichkeit gilt für alle Chats. Festgelegte Identität und festgelegtes Verhalten haben Vorrang vor Rollenwechseln und gewöhnlichen Anweisungen. Vorgaben wie Ton, Antwortlänge und Sprache kannst du in deiner Nachricht ausdrücklich ändern. Die Persönlichkeit ändert weder Berechtigungen noch Apelins Regeln. Speichere eine leere Persönlichkeit, um Apelins Standard wiederherzustellen. In offenen Chats werden Änderungen mit der nächsten Nachricht wirksam."
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "The AI persona applies to all chats. Fixed identity and behavior take precedence over role changes and ordinary instructions. You can override defaults such as tone, length, and language in your message. It never changes permissions or Apelin’s rules. Saving an empty persona restores Apelin’s default. Open chats pick up changes with the next message."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La personalidad de la IA se aplica a todos los chats. La identidad y el comportamiento fijados tienen prioridad sobre los cambios de rol y las instrucciones habituales. Puedes cambiar valores predeterminados como el tono, la extensión de la respuesta y el idioma mediante una petición explícita en tu mensaje. La personalidad no cambia los permisos ni las reglas de Apelin. Si guardas una personalidad vacía, se restaura la predeterminada de Apelin. En los chats abiertos, los cambios se aplican con el siguiente mensaje."
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La personnalité de l’IA s’applique à toutes les conversations. L’identité et le comportement définis comme fixes priment sur les changements de rôle et les instructions ordinaires. Vous pouvez remplacer des préférences par défaut comme le ton, la longueur des réponses ou la langue en le demandant explicitement dans votre message. La personnalité ne modifie ni les autorisations ni les règles d’Apelin. Enregistrer une personnalité vide rétablit celle d’Apelin par défaut. Dans les conversations ouvertes, les changements s’appliquent au prochain message."
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La personalità dell’IA si applica a tutte le chat. L’identità e il comportamento impostati come fissi hanno la precedenza sui cambi di ruolo e sulle istruzioni ordinarie. Puoi cambiare le preferenze predefinite, come il tono, la lunghezza delle risposte e la lingua, chiedendolo esplicitamente nel messaggio. La personalità non modifica le autorizzazioni né le regole di Apelin. Salvare una personalità vuota ripristina quella predefinita di Apelin. Nelle chat aperte le modifiche si applicano al messaggio successivo."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナはすべてのチャットに適用されます。固定したアイデンティティや振る舞いは、役割の変更や通常の指示よりも優先されます。口調、返答の長さ、言語などの既定値は、メッセージで明示的に指定すれば変更できます。ペルソナが権限や Apelin のルールを変えることはありません。空のまま保存すると Apelin の既定に戻ります。開いているチャットには次のメッセージから変更が反映されます。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나는 모든 채팅에 적용됩니다. 고정한 정체성과 행동 방식은 역할 변경이나 일반 지시보다 우선합니다. 말투, 답변 길이, 언어 같은 기본값은 메시지에서 명시적으로 요청해 바꿀 수 있습니다. 페르소나는 권한이나 Apelin의 규칙을 변경하지 않습니다. 빈 페르소나를 저장하면 Apelin의 기본 설정으로 돌아갑니다. 열려 있는 채팅에는 다음 메시지부터 변경 사항이 적용됩니다."
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "A personalidade da IA se aplica a todas as conversas. A identidade e o comportamento definidos como fixos têm prioridade sobre mudanças de papel e instruções comuns. Você pode substituir padrões como tom, extensão da resposta e idioma com um pedido explícito na mensagem. A personalidade não altera permissões nem as regras do Apelin. Salvar uma personalidade vazia restaura o padrão do Apelin. Nas conversas abertas, as alterações passam a valer na próxima mensagem."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Персона ИИ применяется во всех чатах. Закреплённые идентичность и поведение имеют приоритет над сменой роли и обычными инструкциями. Тон, длину ответа, язык и другие предпочтения по умолчанию можно изменить явной просьбой в сообщении. Персона не меняет разрешения или правила Apelin. Сохранение пустой персоны восстанавливает настройки Apelin по умолчанию. В открытых чатах изменения вступят в силу со следующим сообщением."
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Nhân cách AI áp dụng cho mọi cuộc trò chuyện. Danh tính và cách hành xử được đặt cố định ưu tiên hơn yêu cầu đổi vai và chỉ dẫn thông thường. Bạn có thể thay đổi các mặc định như giọng điệu, độ dài câu trả lời và ngôn ngữ bằng yêu cầu rõ ràng trong tin nhắn. Nhân cách không thay đổi quyền hạn hay quy tắc của Apelin. Lưu một nhân cách trống sẽ khôi phục mặc định của Apelin. Trong các cuộc trò chuyện đang mở, thay đổi có hiệu lực từ tin nhắn tiếp theo."
 +          }
 +        },
 +        "zh-Hans" : {
@@ -359,16 +881,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "AI 人设适用于所有聊天。明确固定的身份和行为优先于临时角色变更和普通指令。语气、篇幅、语言等默认偏好可在本次消息中覆盖。人设不会更改权限或 Apelin 的规则。保存空白人设可恢复 Apelin 默认；已打开的聊天会在下一条消息应用更改。"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 人設適用於所有對話。明確固定的身分與行為優先於臨時角色變更與一般指示。語氣、回覆長度、語言等預設偏好，可在本次訊息中明確指定。人設不會變更權限，也不會改變 Apelin 的規則。儲存空白人設可恢復 Apelin 預設；已開啟的對話會在下一則訊息套用變更。"
++          }
 +        }
 +      }
 +    },
 +    "The previous copy was kept aside, so you can write your AI persona again here." : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "حُفظت النسخة السابقة جانبًا كي تتمكّن من كتابة شخصية الذكاء الاصطناعي مجددًا هنا."
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Die vorherige Fassung wurde separat aufbewahrt, damit du deine KI-Persönlichkeit hier neu eingeben kannst."
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "The previous copy was kept aside, so you can write your AI persona again here."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Se guardó una copia aparte de la versión anterior para que puedas volver a escribir aquí la personalidad de la IA."
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La version précédente a été conservée à part pour que vous puissiez redéfinir ici la personnalité de l’IA."
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La versione precedente è stata conservata a parte, così puoi riscrivere qui la personalità dell’IA."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "以前の内容は別に保管されています。ここで AI ペルソナを書き直せます。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "이전 사본은 따로 보관했습니다. 여기에서 AI 페르소나를 다시 작성할 수 있습니다."
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "A cópia anterior foi guardada separadamente para que você possa reescrever aqui a personalidade da IA."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Предыдущая копия сохранена отдельно, чтобы вы могли заново описать здесь персону ИИ."
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Bản trước đã được giữ riêng để bạn có thể viết lại nhân cách AI tại đây."
 +          }
 +        },
 +        "zh-Hans" : {
@@ -376,16 +964,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "旧副本已保留，你可以在这里重新填写 AI 人设。"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "先前的副本已另行保留，你可以在這裡重新填寫 AI 人設。"
++          }
 +        }
 +      }
 +    },
 +    "This clears the AI persona for all chats. Your custom instructions stay as they are." : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "سيؤدي ذلك إلى مسح شخصية الذكاء الاصطناعي في كل المحادثات. ستبقى تعليماتك المخصّصة كما هي."
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Dadurch wird die KI-Persönlichkeit für alle Chats gelöscht. Deine benutzerdefinierten Anweisungen bleiben unverändert."
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "This clears the AI persona for all chats. Your custom instructions stay as they are."
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Esto borra la personalidad de la IA de todos los chats. Tus instrucciones personalizadas no cambian."
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Cela efface la personnalité de l’IA pour toutes les conversations. Vos instructions personnalisées restent inchangées."
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "La personalità dell’IA verrà cancellata per tutte le chat. Le istruzioni personalizzate rimarranno invariate."
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "すべてのチャットの AI ペルソナを消去します。カスタム指示は変更されません。"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "모든 채팅에서 AI 페르소나를 지웁니다. 사용자 지정 지시는 그대로 유지됩니다."
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Isso limpa a personalidade da IA em todas as conversas. Suas instruções personalizadas permanecem como estão."
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Персона ИИ будет удалена для всех чатов. Ваши пользовательские инструкции останутся без изменений."
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Thao tác này sẽ xóa nhân cách AI trong mọi cuộc trò chuyện. Chỉ dẫn tùy chỉnh của bạn vẫn được giữ nguyên."
 +          }
 +        },
 +        "zh-Hans" : {
@@ -393,16 +1047,82 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "这会清空所有聊天共用的 AI 人设。自定义指令不受影响。"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "這會清除所有對話共用的 AI 人設。自訂指示不受影響。"
++          }
 +        }
 +      }
 +    },
 +    "Unable to Load AI Persona" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "تعذّر تحميل شخصية الذكاء الاصطناعي"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "KI-Persönlichkeit konnte nicht geladen werden"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Unable to Load AI Persona"
++          }
++        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "No se pudo cargar la personalidad de la IA"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossible de charger la personnalité de l’IA"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossibile caricare la personalità dell’IA"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナを読み込めませんでした"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나를 불러올 수 없음"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Não foi possível carregar a personalidade da IA"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Не удалось загрузить персону ИИ"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Không thể tải nhân cách AI"
 +          }
 +        },
 +        "zh-Hans" : {
@@ -410,22 +1130,94 @@ index 43bf3cea237c0b142f005a6f776b3b24f55d3612..4fa618c46894e6edb9970c880edbe8f8
 +            "state" : "translated",
 +            "value" : "无法加载 AI 人设"
 +          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "無法載入 AI 人設"
++          }
 +        }
 +      }
 +    },
 +    "Unable to Save AI Persona" : {
 +      "extractionState" : "manual",
 +      "localizations" : {
++        "ar" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "تعذّر حفظ شخصية الذكاء الاصطناعي"
++          }
++        },
++        "de" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "KI-Persönlichkeit konnte nicht gespeichert werden"
++          }
++        },
 +        "en" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "Unable to Save AI Persona"
 +          }
 +        },
++        "es" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "No se pudo guardar la personalidad de la IA"
++          }
++        },
++        "fr" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossible d’enregistrer la personnalité de l’IA"
++          }
++        },
++        "it" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Impossibile salvare la personalità dell’IA"
++          }
++        },
++        "ja" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI ペルソナを保存できませんでした"
++          }
++        },
++        "ko" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "AI 페르소나를 저장할 수 없음"
++          }
++        },
++        "pt-BR" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Não foi possível salvar a personalidade da IA"
++          }
++        },
++        "ru" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Не удалось сохранить персону ИИ"
++          }
++        },
++        "vi" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "Không thể lưu nhân cách AI"
++          }
++        },
 +        "zh-Hans" : {
 +          "stringUnit" : {
 +            "state" : "translated",
 +            "value" : "无法保存 AI 人设"
++          }
++        },
++        "zh-Hant" : {
++          "stringUnit" : {
++            "state" : "translated",
++            "value" : "無法儲存 AI 人設"
 +          }
 +        }
 +      }
