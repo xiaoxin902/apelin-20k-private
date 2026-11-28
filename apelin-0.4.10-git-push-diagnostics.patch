@@ -1,0 +1,1065 @@
+Subject: [PATCH] Preserve bounded redacted Git push diagnostics
+Base: owngoal-dev/Apelin v0.4.10 (55582a621ddc40e7d7cff13c8339669135a984f6)
+Standalone: not part of the Antigravity patch chain
+
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgent/Backend/HostGitTypes.swift b/Packages/ApelinAgent/Sources/ApelinAgent/Backend/HostGitTypes.swift
+index 896ac8b286240de25cb757282895b3adb9a05434..c3152fe07169806977f171b6fadfc6c98a7d7329 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgent/Backend/HostGitTypes.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgent/Backend/HostGitTypes.swift
+@@ -1,3 +1,4 @@
++import struct ApelinCore.GitPushDiagnostics
+ import struct ApelinProtocol.GitBranchComparison
+ import struct ApelinProtocol.GitPushLease
+ import enum ApelinProtocol.GitRepositoryVisibility
+@@ -339,11 +340,26 @@
+ /// model can pass on.
+ public struct GitToolFailure: Error, LocalizedError, Sendable, Equatable {
+     public var message: String
++    public var diagnostics: GitPushDiagnostics?
+     public var errorDescription: String? {
+         message
+     }
+ 
+-    public init(message: String) {
++    public init(message: String, diagnostics: GitPushDiagnostics? = nil) {
+         self.message = message
+-    }
+-}
++        self.diagnostics = diagnostics
++    }
++}
++
++public struct GitPushFailureResult: Codable, Sendable {
++    public var kind: String
++    public var operation: String
++    public var message: String
++    public var diagnostics: GitPushDiagnostics
++    public init(message: String, diagnostics: GitPushDiagnostics) {
++        kind = "gitPushFailure"
++        operation = "git_push"
++        self.message = message
++        self.diagnostics = diagnostics
++    }
++}
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgent/Tools/GitPushDiagnosticFailure.swift b/Packages/ApelinAgent/Sources/ApelinAgent/Tools/GitPushDiagnosticFailure.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..88d9ef937329acafeee28cc366a8a3ab62deb466
+--- /dev/null
++++ b/Packages/ApelinAgent/Sources/ApelinAgent/Tools/GitPushDiagnosticFailure.swift
+@@ -0,0 +1,26 @@
++import ApelinCore
++import Foundation
++
++/// KWWK marks thrown tool executions as isError=true and uses their
++/// localizedDescription as TextContent. AgentToolResult itself has no
++/// isError property at the v0.4.10 SDK pin; returning one would claim success.
++struct GitPushDiagnosticFailure: Error, LocalizedError, Sendable {
++    let message: String
++    let diagnostics: GitPushDiagnostics
++
++    var errorDescription: String? {
++        var result = GitPushFailureResult(message: message, diagnostics: diagnostics)
++        while true {
++            guard let data = try? JSONCoding.encode(result) else { return "Git push failed; diagnostic encoding failed." }
++            if data.count <= 32 * 1024 { return String(decoding: data, as: UTF8.self) }
++            result.diagnostics.truncated = true
++            if !result.diagnostics.remoteMessages.isEmpty { result.diagnostics.remoteMessages.removeLast() }
++            else if !result.diagnostics.rejections.isEmpty { result.diagnostics.rejections.removeLast() }
++            else {
++                // The summary is already safe, but an unexpected caller must
++                // not make the public error body unbounded either.
++                result.message = "Git push failed; summary omitted because it exceeds the output bound."
++            }
++        }
++    }
++}
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgent/Tools/ToolRunner.swift b/Packages/ApelinAgent/Sources/ApelinAgent/Tools/ToolRunner.swift
+index c29eb9c0f35ba7a9c53073f185e0a7ebc265cbd2..9497b9d7b1cfda7af2f60cf829416d0a3867df11 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgent/Tools/ToolRunner.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgent/Tools/ToolRunner.swift
+@@ -772,15 +772,23 @@
+             // Forced only with the lease the card named, which the host
+             // holds the request to.
+             let force = facts.forcePush
+-            var pushed = try await backend.gitPush(GitRemoteToolRequest(
+-                context: context,
+-                remote: arguments.argNonEmptyString("remote"),
+-                branch: facts.push?.branch,
+-                url: force?.url ?? facts.push?.url,
+-                lease: force.map { GitPushLease(expectedCommit: $0.expectedCommit, localCommit: $0.localCommit) },
+-            ))
+-            pushed.note = facts.push?.unforced ?? force.map(Self.forcedPushNote)
+-            return json(pushed)
++            let pushed: GitTaskToolResponse
++            do {
++                pushed = try await backend.gitPush(GitRemoteToolRequest(
++                    context: context,
++                    remote: arguments.argNonEmptyString("remote"),
++                    branch: facts.push?.branch,
++                    url: force?.url ?? facts.push?.url,
++                    lease: force.map { GitPushLease(expectedCommit: $0.expectedCommit, localCommit: $0.localCommit) },
++                ))
++            } catch let failure as GitToolFailure {
++                guard let diagnostics = failure.diagnostics else { throw failure }
++                guard !Task.isCancelled, cancellation?.isCancelled != true else { throw ToolStoppedError() }
++                throw GitPushDiagnosticFailure(message: failure.message, diagnostics: diagnostics)
++            }
++            var response = pushed
++            response.note = facts.push?.unforced ?? force.map(Self.forcedPushNote)
++            return json(response)
+ 
+         case .gitSquash:
+             return try await json(squash(facts.squash, context: context))
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgentWorker/ChannelHostBackend.swift b/Packages/ApelinAgent/Sources/ApelinAgentWorker/ChannelHostBackend.swift
+index 500ee993d20d3523b8f8ef682721feb68d2f2675..f2673dac8dc4b75c3cfc33f8349b2d756a8155bf 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgentWorker/ChannelHostBackend.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgentWorker/ChannelHostBackend.swift
+@@ -820,6 +820,7 @@
+                 reason: error.reason?.rawValue,
+                 host: host,
+                 forced: forced,
++                diagnostics: error.gitDiagnostics,
+             )
+         }
+     }
+@@ -846,12 +847,14 @@
+         let handle = try await git(operation, host: host, forced: forced, start)
+         var result: ApelinCore.JSONValue?
+         var reason: String?
++        var gitDiagnostics: GitPushDiagnostics?
+         let end = try await read(handle) { event in
+             if event.kind == "result" {
+                 result = event.payload
+             } else if event.kind == TaskEvent.stateKind {
+                 result = event.payload?["result"] ?? result
+                 reason = event.payload?["reason"]?.stringValue
++                gitDiagnostics = try event.payload?["gitDiagnostics"]?.decode(GitPushDiagnostics.self)
+             }
+         }
+         switch end.state {
+@@ -863,7 +866,7 @@
+             throw GitToolFailure(message: "\(operation) was cut off when the session host stopped; check git_status, then run it again if it is still needed.")
+         default:
+             let (code, message) = GitFailure.split(end.message)
+-            throw GitFailure.describe(operation, code: code, message: message, reason: reason, host: host, forced: forced)
++            throw GitFailure.describe(operation, code: code, message: message, reason: reason, host: host, forced: forced, diagnostics: gitDiagnostics)
+         }
+     }
+ 
+diff --git a/Packages/ApelinAgent/Sources/ApelinAgentWorker/GitFailure.swift b/Packages/ApelinAgent/Sources/ApelinAgentWorker/GitFailure.swift
+index a645d3ba3e925fbf78a89664f04eced4225a5bdc..7575095a135ae3e102cc68b5b2f4f9f583eceb13 100644
+--- a/Packages/ApelinAgent/Sources/ApelinAgentWorker/GitFailure.swift
++++ b/Packages/ApelinAgent/Sources/ApelinAgentWorker/GitFailure.swift
+@@ -1,3 +1,4 @@
++import ApelinCore
+ import ApelinAgent
+ import ApelinProtocol
+ import Foundation
+@@ -24,6 +25,7 @@
+         reason: String?,
+         host: String?,
+         forced: Bool = false,
++        diagnostics: GitPushDiagnostics? = nil,
+     ) -> GitToolFailure {
+         let detail = message.isEmpty ? (code?.rawValue ?? "no reason given") : message
+         var text = "\(forced ? "forced " : "")\(operation) failed: \(detail)"
+@@ -31,12 +33,12 @@
+             text += "."
+         }
+         if forced, let hint = forcedHint(code: code, reason: reason) {
+-            return GitToolFailure(message: text + " " + hint)
++            return GitToolFailure(message: text + " " + hint, diagnostics: diagnostics)
+         }
+         if let hint = hint(operation, code: code, message: message, reason: reason, host: host) {
+             text += " " + hint
+         }
+-        return GitToolFailure(message: text)
++        return GitToolFailure(message: text, diagnostics: diagnostics)
+     }
+ 
+     static func isAuthentication(_ message: String, reason: String?) -> Bool {
+@@ -71,6 +73,9 @@
+             // The message says where the remote points and what to do instead.
+             return nil
+         }
++        if operation == "git push", reason == "rejected" || reason == "notFastForward" {
++            return pushRefusalHint(nonFastForward: reason == "notFastForward")
++        }
+         if isAuthentication(message, reason: reason) {
+             if host == "github.com" {
+                 return "The remote wants a credential Apelin does not have for github.com, or refused the saved one: ask the user to sign in with Sign In with GitHub in Settings ▸ Git, then try again."
+@@ -86,7 +91,7 @@
+         case "git pull":
+             return "Pull only fast-forwards: the branch has diverged from its upstream, or a local change is in the way. Tell the user; do not force it."
+         case "git push":
+-            return "The remote has commits this branch does not. Fetch and pull first (pull only fast-forwards), then merge or rebase as the user agrees. A refused push is never a reason to force it: force_with_lease is only for a forced push the user explicitly asked for."
++            return pushRefusalHint(nonFastForward: reason == "notFastForward")
+         case "git reset to remote":
+             return "Nothing was changed. Call git_reset_to_remote again, so the user sees what it would discard now and decides again."
+         case "git clone":
+@@ -94,6 +99,13 @@
+         default:
+             return nil
+         }
++    }
++
++    private static func pushRefusalHint(nonFastForward: Bool) -> String {
++        if nonFastForward {
++            return "Fetch and compare the branches first; merge or rebase only as the user agrees. A refused push is never a reason to force it."
++        }
++        return "The remote refused the update; this alone does not prove the branch is behind. Read the remote diagnostics or ask the repository owner for the rule details. A refused push is never a reason to force it. Do not force-push or bypass repository rules."
+     }
+ 
+     /// A forced push's refusal: the lease that did not hold, or the
+diff --git a/Packages/ApelinAgent/Tests/ApelinAgentTests/GitPushDiagnosticToolTests.swift b/Packages/ApelinAgent/Tests/ApelinAgentTests/GitPushDiagnosticToolTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..b1d335d01b2e7631af9bb5d0b132dc55d729f89d
+--- /dev/null
++++ b/Packages/ApelinAgent/Tests/ApelinAgentTests/GitPushDiagnosticToolTests.swift
+@@ -0,0 +1,70 @@
++import ApelinCore
++@testable import ApelinAgent
++import ApelinProtocol
++import Foundation
++import KWWKAgent
++import KWWKAI
++import Testing
++
++@Suite("Git push JSON evidence remains an error tool result")
++struct GitPushDiagnosticToolTests {
++    @Test
++    func diagnosticErrorDescriptionIsValidJSON() throws {
++        let evidence = GitPushDiagnostics(remoteMessages: ["GH013", "Sources/File.swift:12"],
++            rejections: [.init(ref: "refs/heads/main", status: "protected branch")], truncated: true)
++        let error = GitPushDiagnosticFailure(message: "push refused", diagnostics: evidence)
++        let decoded = try JSONDecoder().decode(GitPushFailureResult.self, from: Data(error.localizedDescription.utf8))
++        #expect(decoded.kind == "gitPushFailure")
++        #expect(decoded.operation == "git_push")
++        #expect(decoded.message == "push refused")
++        #expect(decoded.diagnostics == evidence)
++    }
++
++    @Test
++    func fullToolJSONIsBoundedWithoutBreakingEncoding() throws {
++        let evidence = GitPushDiagnostics(remoteMessages: Array(repeating: String(repeating: "\"\\", count: 500), count: 100), truncated: false)
++        let error = GitPushDiagnosticFailure(message: "refused", diagnostics: evidence)
++        let data = Data(error.localizedDescription.utf8)
++        #expect(data.count <= 32 * 1024)
++        let decoded = try JSONDecoder().decode(GitPushFailureResult.self, from: data)
++        #expect(decoded.diagnostics.truncated)
++        #expect(decoded.message == "refused")
++    }
++
++    @Test
++    func agentLoopMarksTheStructuredPushFailureAsError() async throws {
++        let home = try TemporaryHome()
++        defer { home.remove() }
++        let backend = MockBackend()
++        let evidence = GitPushDiagnostics(remoteMessages: ["GH013 required signed commits"],
++            rejections: [.init(ref: "refs/heads/main", status: "rule refused")], truncated: false)
++        await backend.setGitPushFailure(GitToolFailure(message: "origin refused main", diagnostics: evidence))
++        let faux = FauxProvider()
++        faux.setResponses([
++            .message(fauxAssistantMessage(blocks: [fauxToolCall(name: "git_push", arguments: [
++                "reason": "Test a simulated rejection",
++            ])], stopReason: .toolUse)),
++            .message(fauxAssistantMessage("The simulated push was refused.")),
++        ])
++        let session = try await AgentSession(
++            configuration: AgentSessionConfiguration(project: home.project, provider: .registered(faux.getModel()),
++                approval: ApprovalPolicy(mode: .relaxed), dataRoot: home.dataRoot),
++            backend: backend, digests: MockDigestLedger(), credentials: DeliveredCredentialSource()
++        )
++        try await session.prompt("Exercise the simulated Git failure")
++        await session.waitForIdle()
++        let records = try await session.log.records(afterSeq: 0)
++        let results = records.compactMap { record -> ToolResultRecord? in
++            if case let .toolCallFinished(result) = record.event { return result }
++            return nil
++        }
++        let result = try #require(results.first)
++        #expect(result.isError)
++        // Inspect the wire-visible tool result, not just the thrown type.
++        let decoded = try JSONDecoder().decode(GitPushFailureResult.self, from: Data(result.output.utf8))
++        #expect(decoded.diagnostics == evidence)
++        #expect(decoded.message == "origin refused main")
++        #expect(!result.output.contains("remote has commits"))
++        await session.close()
++    }
++}
+diff --git a/Packages/ApelinAgent/Tests/ApelinAgentTests/Support.swift b/Packages/ApelinAgent/Tests/ApelinAgentTests/Support.swift
+index 895530c0c11c7476ab1634746d201f54cc81a8d9..87547848f9ed7f40a5b7538c29a7f5170247b47e 100644
+--- a/Packages/ApelinAgent/Tests/ApelinAgentTests/Support.swift
++++ b/Packages/ApelinAgent/Tests/ApelinAgentTests/Support.swift
+@@ -305,6 +305,8 @@
+ 
+     /// What git_status answers as the checked-out branch.
+     var gitBranch: String? = "main"
++    var gitPushFailure: GitToolFailure?
++    func setGitPushFailure(_ failure: GitToolFailure?) { gitPushFailure = failure }
+ 
+     func setGitBranch(_ branch: String?) {
+         gitBranch = branch
+@@ -519,7 +521,8 @@
+         return GitTaskToolResponse(branch: gitBranch, upToDate: true)
+     }
+ 
+-    func gitPush(_ request: GitRemoteToolRequest) -> GitTaskToolResponse {
++    func gitPush(_ request: GitRemoteToolRequest) throws -> GitTaskToolResponse {
++        if let gitPushFailure { throw gitPushFailure }
+         if let lease = request.lease {
+             calls.append(.gitForcePush(
+                 remote: request.remote,
+diff --git a/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift b/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..59f7f76e5ba28713e73fdacca4712c6e05285d7e
+--- /dev/null
++++ b/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift
+@@ -0,0 +1,45 @@
++import ApelinAgent
++@testable import ApelinAgentWorker
++import ApelinCore
++import ApelinProtocol
++import Foundation
++import Testing
++
++@Suite("Git push diagnostic propagation")
++struct GitPushDiagnosticsBackendTests {
++    @Test
++    func taskFailureKeepsEvidenceAndDoesNotClaimRemoteAhead() async throws {
++        let fixture = try Fixture()
++        let diagnostics = GitPushDiagnostics(remoteMessages: ["GH013 repository rule violation", "required signed commits"],
++            rejections: [.init(ref: "refs/heads/main", status: "GH013")], truncated: false)
++        fixture.host.on(.gitPush, reply: TaskHandle(taskID: TaskID("push-task"), kind: .environment))
++        var ended = stateEvent(.failed, "conflict: origin refused refs/heads/main: GH013")
++        guard case .object(var payload)? = ended.1 else { Issue.record("missing state payload"); return }
++        payload["reason"] = .string("rejected")
++        payload["gitDiagnostics"] = try JSONValue(encoding: diagnostics)
++        ended.1 = .object(payload)
++        fixture.host.on(.environmentAttach, reply: batch("push-task", [ended]))
++        do {
++            _ = try await fixture.backend.gitPush(GitRemoteToolRequest(context: fixture.context()))
++            Issue.record("a rejected push was reported as successful")
++        } catch let failure as GitToolFailure {
++            #expect(failure.diagnostics == diagnostics)
++            #expect(!failure.message.contains("remote has commits"))
++            #expect(failure.message.contains("never a reason to force"))
++        }
++    }
++
++    @Test
++    func directErrorKeepsEvidenceAndExplicitNonFastForwardGetsComparisonHint() async throws {
++        let fixture = try Fixture()
++        let diagnostics = GitPushDiagnostics(remoteMessages: ["GH013"], truncated: true)
++        fixture.host.on(.gitPush) { _ in
++            throw ApelinError(.conflict, "rule rejected", reason: .init(rawValue: "rejected"), gitDiagnostics: diagnostics)
++        }
++        await #expect {
++            _ = try await fixture.backend.gitPush(GitRemoteToolRequest(context: fixture.context()))
++        } throws: { error in (error as? GitToolFailure)?.diagnostics == diagnostics }
++        let failed = GitFailure.describe("git push", code: .conflict, message: "The push is not a fast-forward", reason: "notFastForward", host: nil)
++        #expect(failed.message.contains("compare the branches"))
++    }
++}
+diff --git a/Packages/ApelinKit/Sources/ApelinCore/GitPushDiagnostics.swift b/Packages/ApelinKit/Sources/ApelinCore/GitPushDiagnostics.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..cd32f0af3552229450a03bc8fe40f85140f0fc28
+--- /dev/null
++++ b/Packages/ApelinKit/Sources/ApelinCore/GitPushDiagnostics.swift
+@@ -0,0 +1,24 @@
++import Foundation
++
++/// Safe, bounded push evidence. Raw sideband bytes and offered credentials
++/// never enter this value. Optional on old error envelopes for compatibility.
++public struct GitPushDiagnostics: Codable, Sendable, Equatable, Hashable {
++    public struct Rejection: Codable, Sendable, Equatable, Hashable {
++        public var ref: String
++        public var status: String
++        public init(ref: String, status: String) {
++            self.ref = ref
++            self.status = status
++        }
++    }
++
++    public var remoteMessages: [String]
++    public var rejections: [Rejection]
++    public var truncated: Bool
++
++    public init(remoteMessages: [String] = [], rejections: [Rejection] = [], truncated: Bool = false) {
++        self.remoteMessages = remoteMessages
++        self.rejections = rejections
++        self.truncated = truncated
++    }
++}
+diff --git a/Packages/ApelinKit/Sources/ApelinEnvironment/EnvironmentWorker.swift b/Packages/ApelinKit/Sources/ApelinEnvironment/EnvironmentWorker.swift
+index 4d1e1e52452402bc828bc45851020ca72adbb5d9..742e41a3232147e6fa17e6fdd93b6982d2280deb 100644
+--- a/Packages/ApelinKit/Sources/ApelinEnvironment/EnvironmentWorker.swift
++++ b/Packages/ApelinKit/Sources/ApelinEnvironment/EnvironmentWorker.swift
+@@ -372,6 +372,7 @@
+             let state: TaskState
+             var message: String?
+             var reason: ApelinError.Reason?
++            var gitDiagnostics: GitPushDiagnostics?
+             do {
+                 try await body(reporter, staging)
+                 state = reporter.isCancelled ? .cancelled : .succeeded
+@@ -383,6 +384,7 @@
+                     state = .failed
+                     message = failure.description
+                     reason = failure.reason
++                    gitDiagnostics = failure.gitDiagnostics
+                 }
+             }
+             try? FileManager.default.removeItem(at: staging)
+@@ -396,6 +398,9 @@
+             if let reason {
+                 payload["reason"] = .string(reason.rawValue)
+             }
++            if let gitDiagnostics, let encoded = try? JSONValue(encoding: gitDiagnostics) {
++                payload["gitDiagnostics"] = encoded
++            }
+             if state == .succeeded, let result = lastResult.value {
+                 payload["result"] = result
+             }
+diff --git a/Packages/ApelinKit/Sources/ApelinEnvironment/Git/GitService.swift b/Packages/ApelinKit/Sources/ApelinEnvironment/Git/GitService.swift
+index 0d8c77105d196b37cd1708dcbb04368377fdaebe..d89324ed99f6861fe98d0f549f85bb0c559c9505 100644
+--- a/Packages/ApelinKit/Sources/ApelinEnvironment/Git/GitService.swift
++++ b/Packages/ApelinKit/Sources/ApelinEnvironment/Git/GitService.swift
+@@ -738,19 +738,23 @@
+             return error
+         }
+         guard let error = error as? GitError else { return ApelinError(.internal, String(describing: error)) }
++        let mapped: ApelinError
+         switch error.kind {
+-        case .cancelled: return ApelinError(.cancelled, error.message)
+-        case .notFound: return ApelinError(.notFound, error.message)
+-        case .invalid: return ApelinError(.badRequest, error.message)
+-        case .conflict: return ApelinError(.conflict, error.message)
+-        case .notFastForward: return ApelinError(.conflict, error.message, reason: .notFastForward)
+-        case .rejected: return ApelinError(.conflict, error.message, reason: .rejected)
+-        case .remoteChanged: return ApelinError(.conflict, error.message, reason: .remoteChanged)
+-        case .localChanged: return ApelinError(.conflict, error.message, reason: .localChanged)
+-        case .headChanged: return ApelinError(.conflict, error.message, reason: .headChanged)
+-        case .authenticationFailed: return ApelinError(.denied, error.message, reason: .authenticationRequired)
+-        case .failed: return ApelinError(.internal, error.message)
+-        }
++        case .cancelled: mapped = ApelinError(.cancelled, error.message)
++        case .notFound: mapped = ApelinError(.notFound, error.message)
++        case .invalid: mapped = ApelinError(.badRequest, error.message)
++        case .conflict: mapped = ApelinError(.conflict, error.message)
++        case .notFastForward: mapped = ApelinError(.conflict, error.message, reason: .notFastForward)
++        case .rejected: mapped = ApelinError(.conflict, error.message, reason: error.isNonFastForward ? .notFastForward : .rejected)
++        case .remoteChanged: mapped = ApelinError(.conflict, error.message, reason: .remoteChanged)
++        case .localChanged: mapped = ApelinError(.conflict, error.message, reason: .localChanged)
++        case .headChanged: mapped = ApelinError(.conflict, error.message, reason: .headChanged)
++        case .authenticationFailed: mapped = ApelinError(.denied, error.message, reason: .authenticationRequired)
++        case .failed: mapped = ApelinError(.internal, error.message)
++        }
++        var result = mapped
++        result.gitDiagnostics = error.diagnostics
++        return result
+     }
+ }
+ 
+diff --git a/Packages/ApelinKit/Sources/ApelinGit/GitCredentials.swift b/Packages/ApelinKit/Sources/ApelinGit/GitCredentials.swift
+index 24f0f90e159bd97f49d94218d9dad3c93a9eb04d..405f437652256ce1baa97c6f089f4fc2f8a6d4fb 100644
+--- a/Packages/ApelinKit/Sources/ApelinGit/GitCredentials.swift
++++ b/Packages/ApelinKit/Sources/ApelinGit/GitCredentials.swift
+@@ -1,3 +1,5 @@
++import Darwin
++import ApelinCore
+ internal import GitKit
+ import Foundation
+ 
+@@ -65,6 +67,7 @@
+     @objc dynamic var remoteCommit: ((String, String?) -> Void)?
+     private(set) var updates: [GitRefUpdate] = []
+     private(set) var rejections: [(ref: String, status: String)] = []
++    private(set) var remoteDiagnostic = GitRemoteDiagnostic()
+     /// The updates a push was about to send, each with the commit the remote
+     /// had: the old value libgit2 sends with it.
+     private(set) var negotiated: [(ref: String, from: String?)] = []
+@@ -91,6 +94,13 @@
+             else { return GIT_EAUTH.rawValue }
+             return git_credential_userpass_plaintext_new(out, credential.username, credential.token)
+         }
++        callbacks.sideband_progress = { bytes, length, payload in
++            guard let bytes, length > 0, let payload else { return 0 }
++            RemoteCallbacks.from(payload).remoteDiagnostic.append(
++                UnsafeRawBufferPointer(start: bytes, count: Int(length))
++            )
++            return 0
++        }
+         callbacks.transfer_progress = { stats, payload in
+             guard let stats, let payload else { return 0 }
+             let progress = RemoteCallbacks.from(payload).fetchProgress
+@@ -121,7 +131,15 @@
+         }
+         callbacks.push_update_reference = { name, status, payload in
+             guard let name, let status, let payload else { return 0 }
+-            RemoteCallbacks.from(payload).rejections.append((String(cString: name), String(cString: status)))
++            let owner = RemoteCallbacks.from(payload)
++            let nameBytes = strnlen(name, GitRemoteDiagnostic.maxLineBytes + 1)
++            let statusBytes = strnlen(status, GitRemoteDiagnostic.maxLineBytes + 1)
++            guard nameBytes <= GitRemoteDiagnostic.maxLineBytes, statusBytes <= GitRemoteDiagnostic.maxLineBytes else {
++                owner.remoteDiagnostic.omitRejection()
++                if owner.rejections.isEmpty { owner.rejections.append(("[omitted]", "[remote rejection over limit]")) }
++                return 0
++            }
++            owner.recordRejection(ref: String(cString: name), status: String(cString: status))
+             return 0
+         }
+         // libgit2 asks once it has the remote's answer on the connection that
+@@ -177,6 +195,34 @@
+         return GitError.last(code, what)
+     }
+ 
++    func recordSideband(_ data: Data) {
++        remoteDiagnostic.append(data)
++    }
++
++    func recordRejection(ref: String, status: String) {
++        remoteDiagnostic.reject(ref: ref, status: status)
++        if rejections.count < 64 {
++            rejections.append((remoteDiagnostic.safeText(ref), remoteDiagnostic.safeText(status)))
++        }
++    }
++
++    func pushFailure(_ code: Int32, _ what: String) -> GitError {
++        let original = code == GIT_EUSER.rawValue || refusedBy != nil || unanswered != nil
++            ? failure(code, what)
++            : GitError.last(code, what, maximumDetailBytes: GitRemoteDiagnostic.maxLineBytes)
++        if original.message.utf8.count > GitRemoteDiagnostic.maxLineBytes || original.message.contains("[libgit2 detail omitted: over limit]") {
++            remoteDiagnostic.omitRejection()
++        }
++        return GitError(original.kind, remoteDiagnostic.safeText(original.message), diagnostics: remoteDiagnostic.snapshot())
++    }
++
++    func rejectionFailure(remote: String) -> GitError {
++        let diagnostics = remoteDiagnostic.snapshot()
++        let summary = diagnostics.rejections.first.map { "\(remoteDiagnostic.safeText(remote)) refused \($0.ref): \($0.status)" }
++            ?? "The remote refused the push."
++        return GitError(.rejected, summary, diagnostics: diagnostics)
++    }
++
+     /// The credential to answer libgit2's question with, or nil when there
+     /// is none to give — or when it is asking again, after the remote turned
+     /// the first one down.
+@@ -195,6 +241,8 @@
+             return nil
+         }
+         offered = true
++        remoteDiagnostic.rememberSecret(credential.token)
++        remoteDiagnostic.rememberSecret(credential.username)
+         return credential
+     }
+ 
+diff --git a/Packages/ApelinKit/Sources/ApelinGit/GitError.swift b/Packages/ApelinKit/Sources/ApelinGit/GitError.swift
+index 2bb67687d10ae19d54e32e43fa6e1ecf6c06bad0..f4ad7f6b19859f1dda77460f72df64624cc504b8 100644
+--- a/Packages/ApelinKit/Sources/ApelinGit/GitError.swift
++++ b/Packages/ApelinKit/Sources/ApelinGit/GitError.swift
+@@ -1,3 +1,5 @@
++import Darwin
++import ApelinCore
+ internal import ApelinGitOptions
+ internal import GitKit
+ import Foundation
+@@ -42,10 +44,14 @@
+ 
+     public var kind: Kind
+     public var message: String
++    public var diagnostics: GitPushDiagnostics?
++    /// Set only from libgit2's GIT_ENONFASTFORWARD, never from remote text.
++    public var isNonFastForward = false
+ 
+-    public init(_ kind: Kind, _ message: String) {
++    public init(_ kind: Kind, _ message: String, diagnostics: GitPushDiagnostics? = nil) {
+         self.kind = kind
+         self.message = message
++        self.diagnostics = diagnostics
+     }
+ 
+     public var description: String {
+@@ -53,10 +59,14 @@
+     }
+ 
+     /// The error libgit2 just reported for `code`.
+-    static func last(_ code: Int32, _ what: String) -> GitError {
++    static func last(_ code: Int32, _ what: String, maximumDetailBytes: Int? = nil) -> GitError {
+         var detail = "libgit2 error \(code)"
+         if let error = git_error_last(), let message = error.pointee.message {
+-            detail = String(cString: message)
++            if let maximumDetailBytes, strnlen(message, maximumDetailBytes + 1) > maximumDetailBytes {
++                detail = "[libgit2 detail omitted: over limit]"
++            } else {
++                detail = String(cString: message)
++            }
+         }
+         let kind: Kind = switch code {
+         case GIT_EUSER.rawValue: .cancelled
+diff --git a/Packages/ApelinKit/Sources/ApelinGit/GitRemoteDiagnostic.swift b/Packages/ApelinKit/Sources/ApelinGit/GitRemoteDiagnostic.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..d780e240935692b80e6eced50c4bfbadb419c5ee
+--- /dev/null
++++ b/Packages/ApelinKit/Sources/ApelinGit/GitRemoteDiagnostic.swift
+@@ -0,0 +1,191 @@
++import ApelinCore
++import Foundation
++
++/// Per-operation evidence, never logged or written to disk. libgit2 invokes
++/// callbacks synchronously during its transfer; snapshot is read afterwards.
++/// Decode only complete lines, after byte chunks have been joined.
++struct GitRemoteDiagnostic {
++    static let maxCaptureBytes = 64 * 1024
++    static let maxLineBytes = 8 * 1024
++    static let maxOutputBytes = 32 * 1024
++
++    private var captured = Data()
++    private var captureTruncated = false
++    private var secrets: [String] = []
++    private var refused: [(ref: String, status: String)] = []
++    private var rejectionTruncated = false
++    private var rejectionBytes = 0
++
++    mutating func rememberSecret(_ secret: String) {
++        guard !secret.isEmpty, !secrets.contains(secret) else { return }
++        secrets.append(secret)
++    }
++
++    mutating func append(_ bytes: UnsafeRawBufferPointer) {
++        guard !bytes.isEmpty else { return }
++        let available = Self.maxCaptureBytes - captured.count
++        guard available > 0, !captureTruncated else { captureTruncated = true; return }
++        captured.append(contentsOf: bytes.prefix(available))
++        if bytes.count > available { captureTruncated = true }
++    }
++
++    mutating func append(_ data: Data) {
++        data.withUnsafeBytes { append($0) }
++    }
++
++    mutating func omitRejection() {
++        rejectionTruncated = true
++    }
++
++    mutating func reject(ref: String, status: String) {
++        let bytes = ref.utf8.count + status.utf8.count
++        guard refused.count < 64, bytes <= Self.maxLineBytes,
++              rejectionBytes + bytes <= Self.maxCaptureBytes else {
++            rejectionTruncated = true
++            return
++        }
++        rejectionBytes += bytes
++        refused.append((ref, status))
++    }
++
++    func safeText(_ text: String) -> String {
++        guard text.utf8.count <= Self.maxLineBytes,
++              !secrets.contains(where: { $0.contains("\n") || $0.contains("\r") })
++        else { return "[remote detail omitted: unsafe or over limit]" }
++        return Self.redact(text, secrets: secrets)
++    }
++
++    func snapshot() -> GitPushDiagnostics {
++        var truncated = captureTruncated || rejectionTruncated
++        // libgit2 permits arbitrary non-NUL credential text. A credential
++        // containing line breaks could straddle two records; omit evidence
++        // rather than expose a fragment through per-line rendering.
++        if secrets.contains(where: { $0.contains("\n") || $0.contains("\r") }) {
++            return GitPushDiagnostics(truncated: true)
++        }
++        var data = captured
++        // If the capture stopped in the middle of a secret, omit that whole
++        // final line BEFORE redaction rather than emit an unmatched prefix.
++        if captureTruncated, data.last != 10 {
++            if let newline = data.lastIndex(of: 10) { data = data.prefix(through: newline) }
++            else { data.removeAll() }
++        }
++        var used = 0
++        var messages: [String] = []
++        for bytes in data.split(separator: 10, omittingEmptySubsequences: false) {
++            guard !bytes.isEmpty else { continue }
++            guard bytes.count <= Self.maxLineBytes, let decoded = String(data: Data(bytes), encoding: .utf8) else {
++                // Malformed UTF-8 or an overlong single line is omitted in
++                // full. Never repair bytes into a possibly secret prefix.
++                truncated = true
++                continue
++            }
++            let safe = Self.redact(decoded.hasSuffix("\r") ? String(decoded.dropLast()) : decoded, secrets: secrets)
++            let size = safe.utf8.count + 1
++            guard messages.count < 256, used + size <= Self.maxOutputBytes else { truncated = true; break }
++            messages.append(safe)
++            used += size
++        }
++        var rejections: [GitPushDiagnostics.Rejection] = []
++        for rejection in refused {
++            let ref = safeText(rejection.ref)
++            let status = safeText(rejection.status)
++            // A synthetic/hostile rejection may split an offered token at
++            // the field boundary. Do not emit its two readable fragments.
++            if ref == rejection.ref, status == rejection.status,
++               Self.redact(rejection.ref + rejection.status, secrets: secrets) != rejection.ref + rejection.status {
++                truncated = true
++                continue
++            }
++            let size = ref.utf8.count + status.utf8.count + 2
++            guard used + size <= Self.maxOutputBytes else { truncated = true; break }
++            rejections.append(.init(ref: ref, status: status))
++            used += size
++        }
++        var result = GitPushDiagnostics(remoteMessages: messages, rejections: rejections, truncated: truncated)
++        // JSON escaping and per-line array overhead also count toward the
++        // public budget. Drop whole safe entries, never cut encoded bytes.
++        while ((try? JSONEncoder().encode(result).count) ?? Int.max) > Self.maxOutputBytes {
++            result.truncated = true
++            if !result.remoteMessages.isEmpty { result.remoteMessages.removeLast() }
++            else if !result.rejections.isEmpty { result.rejections.removeLast() }
++            else { break }
++        }
++        return result
++    }
++
++    private static func redact(_ input: String, secrets: [String]) -> String {
++        guard !input.unicodeScalars.contains(where: { $0.value == 0x1b || $0.value == 0x9b }) else {
++            return "[remote line omitted: terminal control sequence]"
++        }
++        var text = input
++        // Exact offered values first; encoding variants matter when a server
++        // quotes an HTTP header or URL in an otherwise useful error line.
++        var variants = Set<String>()
++        for secret in secrets {
++            variants.insert(secret)
++            if let encoded = secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics) {
++                variants.insert(encoded)
++                variants.insert(encoded.replacingOccurrences(of: "%20", with: "+"))
++            }
++            variants.insert(secret.utf8.map { String(format: "%%%02X", $0) }.joined())
++            variants.insert(secret.utf8.map { String(format: "%%%02x", $0) }.joined())
++            if let data = try? JSONEncoder().encode(secret), let quoted = String(data: data, encoding: .utf8), quoted.count >= 2 {
++                variants.insert(String(quoted.dropFirst().dropLast()))
++            }
++        }
++        for variant in variants.sorted(by: { $0.utf8.count > $1.utf8.count }) where !variant.isEmpty {
++            text = text.replacingOccurrences(of: variant, with: "[REDACTED]")
++            // Percent hex digits are case-insensitive, ordinary token bytes
++            // are not. Do not lowercase the token or remote diagnostic text.
++            let pieces = variant.components(separatedBy: "%")
++            if pieces.count > 1 {
++                var pattern = NSRegularExpression.escapedPattern(for: pieces[0])
++                for piece in pieces.dropFirst() {
++                    let prefix = String(piece.prefix(2))
++                    if prefix.count == 2, prefix.allSatisfy({ $0.isHexDigit }) {
++                        pattern += "%(?i:" + prefix + ")" + NSRegularExpression.escapedPattern(for: String(piece.dropFirst(2)))
++                    } else {
++                        pattern += "%" + NSRegularExpression.escapedPattern(for: piece)
++                    }
++                }
++                if let expression = try? NSRegularExpression(pattern: pattern) {
++                    text = expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "[REDACTED]")
++                }
++            }
++        }
++        func replace(_ pattern: String, _ replacement: String) {
++            guard let expression = try? NSRegularExpression(pattern: pattern) else { return }
++            text = expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: replacement)
++        }
++        // A remote controls all this text; remove header/quoted/query values
++        // regardless of whether they match a saved credential.
++        replace(#"(?i)([\"']?(?:access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|api[_-]?key|key|credential)[\"']?\s*[:=]\s*)\"(?:\\.|[^\"\\])*$"#, "$1[REDACTED]")
++        replace(#"(?i)([\"']?(?:access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|api[_-]?key|key|credential)[\"']?\s*[:=]\s*)'(?:\\.|[^'\\])*$"#, "$1[REDACTED]")
++        replace(#"(?i)\b(?:proxy-)?authorization\s*[:=]\s*[^\r\n]+"#, "Authorization: [REDACTED]")
++        replace(#"(?i)\b(?:bearer|basic)\s+[A-Za-z0-9+/_=.%~-]+"#, "[REDACTED AUTH]")
++        replace(#"(?i)([\"']?(?:access[_-]?token|refresh[_-]?token|token|password|passwd|secret|client[_-]?secret|api[_-]?key|key|credential)[\"']?\s*[:=]\s*)(?:\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|[^\s&,;]+)"#, "$1[REDACTED]")
++        replace(#"\b(?:gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+)\b"#, "[REDACTED TOKEN]")
++        // Keep diagnostic/resolve URL hosts and paths. Query values are not
++        // needed to identify a rule; redact ALL of them, not just known keys.
++        if let expression = try? NSRegularExpression(pattern: #"(?i)https?://[^\s<>\"']+"#) {
++            let matches = expression.matches(in: text, range: NSRange(text.startIndex..., in: text))
++            for match in matches.reversed() {
++                guard let range = Range(match.range, in: text) else { continue }
++                let original = String(text[range])
++                guard var url = URLComponents(string: original), url.host != nil else {
++                    text.replaceSubrange(range, with: "[REDACTED URL]")
++                    continue
++                }
++                url.user = nil
++                url.password = nil
++                if let items = url.queryItems {
++                    url.queryItems = items.map { URLQueryItem(name: $0.name, value: "REDACTED") }
++                }
++                if url.fragment != nil { url.fragment = "REDACTED" }
++                text.replaceSubrange(range, with: url.string ?? "[REDACTED URL]")
++            }
++        }
++        return text
++    }
++}
+diff --git a/Packages/ApelinKit/Sources/ApelinGit/GitSync.swift b/Packages/ApelinKit/Sources/ApelinGit/GitSync.swift
+index d7410fa961d97158322f41a3d92b1b32f0c9e34f..6c60da103a06968d232a1f1b5040f561ff1e4649 100644
+--- a/Packages/ApelinKit/Sources/ApelinGit/GitSync.swift
++++ b/Packages/ApelinKit/Sources/ApelinGit/GitSync.swift
+@@ -423,11 +423,14 @@
+             )
+         }
+         if code == GIT_ENONFASTFORWARD.rawValue {
+-            throw GitError(.rejected, "\(name)'s \(branch) has commits this one does not: pull first")
+-        }
+-        guard code == 0 else { throw callbacks.failure(code, "push \(branch) to \(name)") }
+-        if let rejected = callbacks.rejections.first {
+-            throw GitError(.rejected, "\(name) refused \(rejected.ref): \(rejected.status)")
++            var failure = callbacks.pushFailure(code, "push \(branch) to \(name)")
++            failure.isNonFastForward = true
++            failure.message = "The push is not a fast-forward: fetch and compare the branches before choosing how to proceed."
++            throw failure
++        }
++        guard code == 0 else { throw callbacks.pushFailure(code, "push \(branch) to \(name)") }
++        if !callbacks.rejections.isEmpty {
++            throw callbacks.rejectionFailure(remote: name)
+         }
+         try setLocalConfigValue(name, for: "branch.\(branch).remote")
+         try setLocalConfigValue(local, for: "branch.\(branch).merge")
+diff --git a/Packages/ApelinKit/Sources/ApelinProtocol/Envelope.swift b/Packages/ApelinKit/Sources/ApelinProtocol/Envelope.swift
+index aa080570b17fcb90df3a61db22ec97a11b4cf238..5640c7c45071c9dd78c3beb75b474e46f6a45c21 100644
+--- a/Packages/ApelinKit/Sources/ApelinProtocol/Envelope.swift
++++ b/Packages/ApelinKit/Sources/ApelinProtocol/Envelope.swift
+@@ -132,11 +132,13 @@
+     public var message: String
+     /// Absent on the wire when nil.
+     public var reason: Reason?
++    public var gitDiagnostics: GitPushDiagnostics?
+ 
+-    public init(_ code: Code, _ message: String = "", reason: Reason? = nil) {
++    public init(_ code: Code, _ message: String = "", reason: Reason? = nil, gitDiagnostics: GitPushDiagnostics? = nil) {
+         self.code = code
+         self.message = message
+         self.reason = reason
++        self.gitDiagnostics = gitDiagnostics
+     }
+ 
+     public static func unimplemented(_ operation: AppOperation) -> ApelinError {
+diff --git a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitPushDiagnosticMappingTests.swift b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitPushDiagnosticMappingTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..16dfadd4b0947ca6f82a36f7e4b1596e4cb7f407
+--- /dev/null
++++ b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitPushDiagnosticMappingTests.swift
+@@ -0,0 +1,22 @@
++import ApelinCore
++@testable import ApelinEnvironment
++import ApelinGit
++import ApelinProtocol
++import XCTest
++
++final class GitPushDiagnosticMappingTests: XCTestCase {
++    func testFailureKindsKeepDiagnosticsAndOnlyKnownNonFastForwardHasThatReason() {
++        let evidence = GitPushDiagnostics(remoteMessages: ["GH013"], rejections: [.init(ref: "main", status: "blocked")])
++        let unknown = GitService.apelinError(GitError(.rejected, "not a fast-forward quoted by server", diagnostics: evidence))
++        XCTAssertEqual(unknown.reason?.rawValue, "rejected")
++        XCTAssertEqual(unknown.gitDiagnostics, evidence)
++        var known = GitError(.rejected, "libgit2 rejected non-fast-forward", diagnostics: evidence)
++        known.isNonFastForward = true
++        let mapped = GitService.apelinError(known)
++        XCTAssertEqual(mapped.reason?.rawValue, "notFastForward")
++        XCTAssertEqual(mapped.gitDiagnostics, evidence)
++        let auth = GitService.apelinError(GitError(.authenticationFailed, "authentication refused", diagnostics: evidence))
++        XCTAssertEqual(auth.reason, .authenticationRequired)
++        XCTAssertEqual(auth.gitDiagnostics, evidence)
++    }
++}
+diff --git a/Packages/ApelinKit/Tests/ApelinGitTests/GitRemoteDiagnosticTests.swift b/Packages/ApelinKit/Tests/ApelinGitTests/GitRemoteDiagnosticTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..4f61d4221df8422a68a8850d4488b4d44c807605
+--- /dev/null
++++ b/Packages/ApelinKit/Tests/ApelinGitTests/GitRemoteDiagnosticTests.swift
+@@ -0,0 +1,132 @@
++import ApelinCore
++@testable import ApelinGit
++import Foundation
++import XCTest
++
++final class GitRemoteDiagnosticTests: XCTestCase {
++    func testUTF8SplitAtEveryByteAndRepeatedSnapshot() {
++        var collector = GitRemoteDiagnostic()
++        let text = "remote: GH013 规则拒绝 🧪\nremote: Sources/Test.swift:12\n"
++        for byte in text.utf8 { collector.append(Data([byte])) }
++        XCTAssertEqual(collector.snapshot().remoteMessages, ["remote: GH013 规则拒绝 🧪", "remote: Sources/Test.swift:12"])
++        XCTAssertEqual(collector.snapshot(), collector.snapshot())
++        XCTAssertFalse(collector.snapshot().truncated)
++    }
++
++    func testSecretAcrossChunksAndEncodedVariants() throws {
++        var collector = GitRemoteDiagnostic()
++        let secret = "test/fixture+token=123"
++        collector.rememberSecret(secret)
++        let encoded = secret.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!
++        let quoted = String(decoding: try JSONEncoder().encode(secret), as: UTF8.self)
++        let text = "echo \(secret)\nencoded \(encoded)\nquoted \(quoted)\nAuthorization: Basic Zml4dHVyZTpwYXNz\nBearer fixture-bearer\n"
++        for byte in text.utf8 { collector.append(Data([byte])) }
++        let result = collector.snapshot().remoteMessages.joined(separator: "\n")
++        XCTAssertFalse(result.contains(secret))
++        XCTAssertFalse(result.contains(encoded))
++        XCTAssertFalse(result.contains("Zml4dHVyZTpwYXNz"))
++        XCTAssertFalse(result.contains("fixture-bearer"))
++    }
++
++    func testURLUserInfoAndEveryQueryValueAreMaskedButPathRemains() {
++        var collector = GitRemoteDiagnostic()
++        collector.append(Data("remote: https://fixture:password@github.com/owner/repo/security/secret-scanning/unblock/42?token=private&rule=secret-rule#private\n".utf8))
++        let text = collector.snapshot().remoteMessages.joined()
++        XCTAssertTrue(text.contains("github.com/owner/repo/security/secret-scanning/unblock/42"))
++        XCTAssertFalse(text.contains("password"))
++        XCTAssertFalse(text.contains("private"))
++        XCTAssertFalse(text.contains("secret-rule"))
++    }
++
++    func testRawCapDropsEntireIncompleteSecretLine() {
++        var collector = GitRemoteDiagnostic()
++        collector.append(Data("safe complete line\n".utf8))
++        collector.rememberSecret(String(repeating: "S", count: 100_000))
++        collector.append(Data(("secret-prefix-" + String(repeating: "S", count: 100_000)).utf8))
++        let snapshot = collector.snapshot()
++        XCTAssertTrue(snapshot.truncated)
++        XCTAssertEqual(snapshot.remoteMessages, ["safe complete line"])
++        XCTAssertFalse(snapshot.remoteMessages.joined().contains("secret-prefix"))
++    }
++
++    func testLongSingleLineAndOutputCap() {
++        var collector = GitRemoteDiagnostic()
++        collector.append(Data((String(repeating: "x", count: 9000) + "\n").utf8))
++        for _ in 0 ..< 50 { collector.append(Data((String(repeating: "🧪", count: 220) + "\n").utf8)) }
++        let result = collector.snapshot()
++        XCTAssertTrue(result.truncated)
++        XCTAssertFalse(result.remoteMessages.contains { $0.contains("x") })
++        XCTAssertLessThanOrEqual(result.remoteMessages.reduce(0) { $0 + $1.utf8.count + 1 }, 32 * 1024)
++    }
++
++    func testMalformedUTF8AndEmptySideband() {
++        XCTAssertEqual(GitRemoteDiagnostic().snapshot(), GitPushDiagnostics())
++        var collector = GitRemoteDiagnostic()
++        collector.append(Data([0xe4, 0xb8]))
++        XCTAssertTrue(collector.snapshot().truncated)
++        XCTAssertTrue(collector.snapshot().remoteMessages.isEmpty)
++    }
++
++    func testMultilineCredentialOmitsEvidenceAndEscapedValuesAreMasked() {
++        var unsafe = GitRemoteDiagnostic()
++        unsafe.rememberSecret("first-secret\nsecond-secret")
++        unsafe.append(Data("first-secret\nsecond-secret\n".utf8))
++        XCTAssertEqual(unsafe.snapshot(), GitPushDiagnostics(truncated: true))
++        XCTAssertFalse(unsafe.safeText("first-secret").contains("first-secret"))
++        var escaped = GitRemoteDiagnostic()
++        escaped.append(Data(#"{"token":"unknown\"quoted-value","password":"hidden"}"#.utf8))
++        let text = escaped.snapshot().remoteMessages.joined()
++        XCTAssertFalse(text.contains("quoted-value"))
++        XCTAssertFalse(text.contains("hidden"))
++    }
++
++    func testTerminalControlsAndMixedPercentEncodingDoNotSplitSecrets() {
++        var collector = GitRemoteDiagnostic()
++        collector.rememberSecret("Ab/c+word value")
++        collector.append(Data("echo Ab%2fc%2Bword+value\nmalformed {\"token\":\"first second third\nAuth\u{1b}[31morization: Bearer secret-tail\n".utf8))
++        let result = collector.snapshot().remoteMessages.joined(separator: "\n")
++        XCTAssertFalse(result.contains("Ab%2fc"))
++        XCTAssertFalse(result.contains("second third"))
++        XCTAssertFalse(result.contains("secret-tail"))
++        XCTAssertTrue(result.contains("terminal control sequence"))
++    }
++
++    func testJSONEscapingCountsTowardOutputLimit() throws {
++        var collector = GitRemoteDiagnostic()
++        for _ in 0 ..< 1000 { collector.append(Data((String(repeating: "\"\\", count: 25) + "\n").utf8)) }
++        let result = collector.snapshot()
++        XCTAssertTrue(result.truncated)
++        XCTAssertLessThanOrEqual(try JSONEncoder().encode(result).count, 32 * 1024)
++    }
++
++    func testOverlongAndCrossFieldSecretsAreOmittedWhole() {
++        var collector = GitRemoteDiagnostic()
++        collector.rememberSecret("cross-field-secret")
++        collector.reject(ref: "cross-field-", status: "secret")
++        let first = collector.snapshot()
++        XCTAssertTrue(first.truncated)
++        XCTAssertTrue(first.rejections.isEmpty)
++        XCTAssertFalse(String(describing: first).contains("cross-field-"))
++        var oversized = GitRemoteDiagnostic()
++        oversized.reject(ref: "refs/heads/main", status: String(repeating: "private", count: 2000))
++        let result = oversized.snapshot()
++        XCTAssertTrue(result.truncated)
++        XCTAssertTrue(result.rejections.isEmpty)
++    }
++
++    func testBothFailurePathsKeepMultipleRejections() throws {
++        let callbacks = RemoteCallbacks(credentials: nil)
++        callbacks.recordSideband(Data("remote: GH013 repository rule violated\nremote: required signed commits\n".utf8))
++        callbacks.recordRejection(ref: "refs/heads/main", status: "GH013 rule rejected")
++        callbacks.recordRejection(ref: "refs/heads/feature", status: "requires pull request")
++        let rejected = callbacks.rejectionFailure(remote: "origin")
++        XCTAssertEqual(rejected.kind, .rejected)
++        XCTAssertEqual(rejected.diagnostics?.rejections.count, 2)
++        XCTAssertEqual(rejected.diagnostics?.remoteMessages.count, 2)
++        let failed = callbacks.pushFailure(-1, "push failed")
++        XCTAssertEqual(failed.diagnostics, rejected.diagnostics)
++        XCTAssertFalse(rejected.message.contains("commits this one does not"))
++        let data = try JSONEncoder().encode(try XCTUnwrap(rejected.diagnostics))
++        XCTAssertEqual(try JSONDecoder().decode(GitPushDiagnostics.self, from: data), rejected.diagnostics)
++    }
++}
+diff --git a/Packages/ApelinKit/Tests/ApelinProtocolTests/GitPushDiagnosticsWireTests.swift b/Packages/ApelinKit/Tests/ApelinProtocolTests/GitPushDiagnosticsWireTests.swift
+new file mode 100644
+index 0000000000000000000000000000000000000000..89c91f8f525e9ce1eb27453ab0ef947a41cdfc67
+--- /dev/null
++++ b/Packages/ApelinKit/Tests/ApelinProtocolTests/GitPushDiagnosticsWireTests.swift
+@@ -0,0 +1,19 @@
++import ApelinCore
++@testable import ApelinProtocol
++import Foundation
++import XCTest
++
++final class GitPushDiagnosticsWireTests: XCTestCase {
++    func testOldErrorAndStructuredErrorRoundTrips() throws {
++        let old = Data(#"{"code":"conflict","message":"refused","reason":"rejected"}"#.utf8)
++        XCTAssertNil(try JSONDecoder().decode(ApelinError.self, from: old).gitDiagnostics)
++        let evidence = GitPushDiagnostics(remoteMessages: ["GH013 required signed commits", "Sources/File.swift:19"],
++            rejections: [.init(ref: "refs/heads/main", status: "rule refused")], truncated: true)
++        let original = ApelinError(.conflict, "push refused", reason: .init(rawValue: "rejected"), gitDiagnostics: evidence)
++        let decoded = try JSONDecoder().decode(ApelinError.self, from: JSONEncoder().encode(original))
++        XCTAssertEqual(decoded, original)
++        let taskPayload = try JSONValue(encoding: evidence)
++        XCTAssertEqual(try taskPayload.decode(GitPushDiagnostics.self), evidence)
++        XCTAssertEqual(try JSONDecoder().decode(GitPushDiagnostics.self, from: JSONEncoder().encode(evidence)), evidence)
++    }
++}
+diff --git a/Shared/Protocol/XPCEnvelope.swift b/Shared/Protocol/XPCEnvelope.swift
+index aa782f027fd74126e5e2fe31814b6eb076b8a31c..bae2361fdc5a80694456060023837f6044399980 100644
+--- a/Shared/Protocol/XPCEnvelope.swift
++++ b/Shared/Protocol/XPCEnvelope.swift
+@@ -1,3 +1,4 @@
++import ApelinCore
+ import ApelinProtocol
+ import Foundation
+ import XPC
+@@ -65,6 +66,11 @@
+             if let reason = error.reason {
+                 xpc_dictionary_set_string(detail, Wire.errorReasonKey, reason.rawValue)
+             }
++            if let gitDiagnostics = error.gitDiagnostics, let encoded = try? JSONCoding.encode(gitDiagnostics) {
++                encoded.withUnsafeBytes { bytes in
++                    xpc_dictionary_set_data(detail, "gitDiagnostics", bytes.baseAddress, bytes.count)
++                }
++            }
+             xpc_dictionary_set_value(reply, Wire.errorKey, detail)
+         }
+     }
+@@ -100,7 +106,12 @@
+         let code = string(Wire.errorCodeKey, in: detail).flatMap(ApelinError.Code.init(rawValue:)) ?? .internal
+         let message = string(Wire.errorMessageKey, in: detail) ?? ""
+         let reason = string(Wire.errorReasonKey, in: detail).map(ApelinError.Reason.init(rawValue:))
+-        return (.failure(requestID, ApelinError(code, message, reason: reason)), [])
++        var count = 0
++        var gitDiagnostics: GitPushDiagnostics?
++        if let bytes = xpc_dictionary_get_data(detail, "gitDiagnostics", &count), count <= 128 * 1024 {
++            gitDiagnostics = try? JSONCoding.decode(GitPushDiagnostics.self, from: Data(bytes: bytes, count: count))
++        }
++        return (.failure(requestID, ApelinError(code, message, reason: reason, gitDiagnostics: gitDiagnostics)), [])
+     }
+ 
+     private static func string(_ key: String, in dictionary: xpc_object_t) -> String? {

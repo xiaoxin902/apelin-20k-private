@@ -1,0 +1,156 @@
+name: Apelin Git diagnostics only (rootless)
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Official v0.4.10 plus Git diagnostics only; no Antigravity restoration'
+        required: true
+        default: diagnostics-only
+        type: choice
+        options:
+          - diagnostics-only
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apelin-git-diagnostics-only
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_COMMIT: '55582a621ddc40e7d7cff13c8339669135a984f6'
+  OFFICIAL_SDK_COMMIT: 'fdd68f4ac22d63ce4c68a77d3f66af33ded77bfc'
+  XCODE_DIR: ${{ vars.APELIN_XCODE_DEVELOPER_DIR }}
+  HOMEBREW_NO_AUTO_UPDATE: '1'
+  HOMEBREW_NO_INSTALL_CLEANUP: '1'
+  HOMEBREW_NO_ANALYTICS: '1'
+
+jobs:
+  diagnostics:
+    name: Build official v0.4.10 with Git diagnostics only
+    runs-on: macos-latest
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+        working-directory: upstream
+    steps:
+      - name: Require explicit diagnostic mode and the default branch
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REQUESTED_MODE: ${{ inputs.mode }}
+        run: |
+          [[ "$REQUESTED_MODE" == diagnostics-only ]] || {
+            echo '::error::Select diagnostics-only explicitly.'; exit 1;
+          }
+          branch="$(gh api "repos/$GITHUB_REPOSITORY" --jq '.default_branch')"
+          [[ -n "$branch" && "$GITHUB_REF" == "refs/heads/$branch" ]] || {
+            echo '::error::Run the diagnostic workflow from the repository default branch.'; exit 1;
+          }
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          path: patches
+      - name: Test offline CI contracts
+        working-directory: patches
+        run: python3 -B -m unittest discover -s ci -p 'test_*.py'
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          repository: owngoal-dev/Apelin
+          ref: '55582a621ddc40e7d7cff13c8339669135a984f6'
+          persist-credentials: false
+          path: upstream
+      - name: Apply only the standalone diagnostic patch
+        run: |
+          [[ "$(git rev-parse HEAD)" == "$UPSTREAM_COMMIT" && -z "$(git status --porcelain)" ]] || {
+            echo '::error::Diagnostic source is not the clean fixed official commit.'; exit 1;
+          }
+          patch='../patches/apelin-0.4.10-git-push-diagnostics.patch'
+          digest="$(shasum -a 256 "$patch" | cut -d ' ' -f 1)"
+          printf 'DIAGNOSTIC_PATCH_SHA256=%s\n' "$digest" >> "$GITHUB_ENV"
+          git apply --check --index --whitespace=error-all "$patch"
+          git apply --index --whitespace=error-all "$patch"
+          git diff --cached --check
+          python3 -B ../patches/ci/check_diagnostics_dependencies.py .
+      - name: Check actual Xcode and required SDK tier
+        run: |
+          echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
+          find /Applications -maxdepth 1 -name 'Xcode*.app' -print
+          [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
+            echo '::error::The official old-runtime test requires Apple Silicon macOS.'; exit 1;
+          }
+          if [[ -n "$XCODE_DIR" ]]; then
+            [[ -d "$XCODE_DIR" ]] || { echo '::error::Configured Xcode path does not exist.'; exit 1; }
+            export DEVELOPER_DIR="$XCODE_DIR"
+            printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
+          fi
+          xcodebuild -version && xcodebuild -checkFirstLaunchStatus &&
+            xcrun --sdk macosx swift --version &&
+            xcrun --sdk iphonesimulator --show-sdk-version && make sdk-tier || {
+              echo '::error title=Diagnostic Xcode SDK tier::macos-latest is not a guarantee of Xcode/iPhoneOS SDK 27.1. Select an installed compatible Xcode with APELIN_XCODE_DEVELOPER_DIR, or stop until a compatible image is available. No SDK gate was bypassed.'; exit 1;
+            }
+          [[ "$(make --no-print-directory print-version)" == 0.4.10 ]] || {
+            echo '::error::Unexpected diagnostic App version.'; exit 1;
+          }
+      - name: Check upstream translations
+        run: python3 -B Scripts/check-translations.py Apelin Widgets
+      - name: Install official packaging dependencies on runner
+        run: |
+          formulae=()
+          command -v dpkg-deb >/dev/null || formulae+=(dpkg)
+          command -v ldid >/dev/null || formulae+=(ldid)
+          command -v zstd >/dev/null || formulae+=(zstd)
+          if (( ${#formulae[@]} )); then brew install "${formulae[@]}"; fi
+      - name: Run official harness including diagnostic fixtures
+        run: make harness SWIFTPM_SCRATCH="${RUNNER_TEMP:?}/diagnostic-spm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+      - name: Run official old iOS runtime checks
+        run: make old-runtime
+      - name: Build and verify diagnostic rootless package
+        run: |
+          derived="${RUNNER_TEMP:?}/diagnostic-derived-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          printf 'DERIVED_DATA=%s\n' "$derived" >> "$GITHUB_ENV"
+          make deb-rootless CONFIGURATION=Release SKIP_HARNESS=1 DERIVED_DATA="$derived" BUILD_NUMBER="$GITHUB_RUN_NUMBER"
+          python3 -B ../patches/ci/check_diagnostics_dependencies.py .
+      - name: Stage diagnostic package symbols and provenance
+        run: |
+          deb='wiki.qaq.apelin_0.4.10_iphoneos-arm64.deb'
+          package="build/Packages/$deb"
+          [[ -s "$package" && "$(dpkg-deb -f "$package" Package)" == wiki.qaq.apelin &&
+             "$(dpkg-deb -f "$package" Version)" == 0.4.10 &&
+             "$(dpkg-deb -f "$package" Architecture)" == iphoneos-arm64 ]] || {
+            echo '::error::Missing or invalid diagnostic rootless package.'; exit 1;
+          }
+          bundle="${RUNNER_TEMP:?}/diagnostic-artifacts-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          mkdir "$bundle"
+          cp "$package" "${bundle:?}/$deb"
+          files=("$deb" BUILD-INFO.txt)
+          products="${DERIVED_DATA:?}/Build/Products/Release-iphoneos"
+          shopt -s nullglob
+          symbols=("$products"/*.dSYM)
+          if (( ${#symbols[@]} )); then
+            archive='Apelin_0.4.10_GitDiagnostics_dSYMs.zip'
+            ( cd "$products"; zip -qry "${bundle:?}/$archive" ./*.dSYM )
+            files+=("$archive")
+          else
+            echo '::warning::The diagnostic build produced no dSYM bundles.'
+          fi
+          {
+            printf 'Mode: diagnostics-only\nUpstream: %s\nOfficial SDK: %s\n' "$UPSTREAM_COMMIT" "$OFFICIAL_SDK_COMMIT"
+            printf 'Diagnostic patch SHA-256: %s\nPatch repository commit: %s\n' "$DIAGNOSTIC_PATCH_SHA256" "$GITHUB_SHA"
+            printf 'Excluded: 20k, AI persona, Antigravity restoration, modified SDK\n'
+            printf 'Runner image: %s %s\n' "${ImageOS:-unknown}" "${ImageVersion:-unknown}"
+            xcodebuild -version
+            printf 'iPhoneOS SDK: %s\n' "$(xcrun --sdk iphoneos --show-sdk-version)"
+            printf 'Actions run: %s/%s/actions/runs/%s\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
+          } > "${bundle:?}/BUILD-INFO.txt"
+          ( cd "$bundle"; shasum -a 256 "${files[@]}" > SHA256SUMS; shasum -a 256 -c SHA256SUMS )
+          printf 'ARTIFACT_DIR=%s\n' "$bundle" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apelin-v0.4.10-git-diagnostics-only-rootless-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ env.ARTIFACT_DIR }}/
+          if-no-files-found: error
+          retention-days: 30
+          compression-level: 0
