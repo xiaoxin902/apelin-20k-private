@@ -59,7 +59,7 @@ original Agent manifest and both SDK lockfiles before and after builds; the
 SDK stays `fdd68f4ac22d63ce4c68a77d3f66af33ded77bfc` from official v0.4.10.
 Any input drift fails the build rather than rewriting or deleting locks.
 
-It uses macos-latest, preserves the original 27.1 iPhoneOS SDK tier and
+It uses the dedicated xcode-27 image, preserves the original 27.1 iPhoneOS SDK tier and
 Apple Silicon requirement, runs the official harness/old-runtime checks,
 then `make deb-rootless`. It prints installed Xcodes and gives an explicit
 error if the selected SDK is insufficient; no compatible runner or successful
@@ -77,6 +77,45 @@ source/build task is not installation permission.
 
 No dispatch, build, install, server rejection reproduction or push retry is
 performed by preparing or pushing this source workflow.
+
+## Observed environment failure (2026-11-28)
+
+Run [46130012529](https://github.com/xiaoxin902/apelin-20k-private/actions/runs/46130012529)
+at patch-repository commit `af0ca71b16a289a6b157f5b5f5daedebd83c9b38`
+passed offline checks and the real `git apply --index` step, then failed
+`Check actual Xcode and required SDK tier`. GitHub jobs/annotations confirm
+harness, old-runtime, compile/package and artifact stages were all skipped.
+This was an SDK prerequisite failure, not a Swift compilation failure.
+Full runner logs and its actual /Applications listing were not read.
+
+The current [official macOS 26 ARM image inventory](https://github.com/actions/runner-images/blob/main/images/macos/macos-26-arm64-Readme.md)
+(image 20261123.0526.1 when inspected) lists Xcode 26.0.1–26.6 and iOS SDKs
+only through 26.5. It does not list a hidden installed Xcode 27.1.
+The separate [official xcode-27 ARM image inventory](https://github.com/actions/runner-images/blob/main/images/macos/xcode-27-arm64-Readme.md)
+(image 20261123.0387.2 when inspected) explicitly lists Xcode 27.1 / iOS SDK
+27.1 and Xcode 27.2 / SDK 27.2. Its listed availability is evidence for a
+possible runner change, not proof that a job in this repository can run or
+compile successfully. Following approval, the diagnostic workflow now targets
+that dedicated xcode-27 label instead of macos-latest; real SDK probes and
+upstream checks remain required before any compile.
+
+The fixed upstream Makefile declares 27.1 as a link-SDK policy for iPhone Duo
+edge-to-edge layout, separately from the iOS 16 deployment floor; `_package`
+also reads the linked SDK from the resulting binary. No specific mandatory
+27.1-only API was established by the targeted source scan. Local package
+manifests require Swift tools up to 6.1; that is distinct from the SDK tier.
+Removing just the early guard would not satisfy the packaging policy.
+
+The preflight in `ci/select_diagnostic_xcode.py` probes
+all actual installed Xcodes with their own DEVELOPER_DIR and queries real
+iPhoneOS/Simulator SDK versions, emits a notice per Xcode, then selects a
+qualifying installation or fails clearly. It reads the tier from upstream,
+never changes xcode-select globally, downloads nothing and never fakes a
+version. A specified XCODE_DIR must qualify; it is not silently ignored.
+Tests use synthetic probe results, not an actual macOS runner. This selector
+cannot conjure SDK 27.1 on an image that lacks it. The runner change and probe
+logic still need a fresh manual GitHub run; no build success is inferred from
+the official inventory or the mocked tests.
 
 ## Checks
 

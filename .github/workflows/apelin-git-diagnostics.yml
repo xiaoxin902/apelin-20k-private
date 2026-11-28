@@ -29,7 +29,7 @@ env:
 jobs:
   diagnostics:
     name: Build official v0.4.10 with Git diagnostics only
-    runs-on: macos-latest
+    runs-on: xcode-27
     timeout-minutes: 120
     defaults:
       run:
@@ -74,22 +74,19 @@ jobs:
           git apply --index --whitespace=error-all "$patch"
           git diff --cached --check
           python3 -B ../patches/ci/check_diagnostics_dependencies.py .
-      - name: Check actual Xcode and required SDK tier
+      - name: Inspect installed Xcodes and select a qualifying real SDK
         run: |
           echo "Runner image: ${ImageOS:-unknown} ${ImageVersion:-unknown}"
-          find /Applications -maxdepth 1 -name 'Xcode*.app' -print
           [[ "$(uname -s)" == Darwin && "$(uname -m)" == arm64 ]] || {
             echo '::error::The official old-runtime test requires Apple Silicon macOS.'; exit 1;
           }
-          if [[ -n "$XCODE_DIR" ]]; then
-            [[ -d "$XCODE_DIR" ]] || { echo '::error::Configured Xcode path does not exist.'; exit 1; }
-            export DEVELOPER_DIR="$XCODE_DIR"
-            printf 'DEVELOPER_DIR=%s\n' "$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          fi
+          python3 -B ../patches/ci/select_diagnostic_xcode.py
+      - name: Check selected Xcode and upstream SDK tier
+        run: |
           xcodebuild -version && xcodebuild -checkFirstLaunchStatus &&
             xcrun --sdk macosx swift --version &&
             xcrun --sdk iphonesimulator --show-sdk-version && make sdk-tier || {
-              echo '::error title=Diagnostic Xcode SDK tier::macos-latest is not a guarantee of Xcode/iPhoneOS SDK 27.1. Select an installed compatible Xcode with APELIN_XCODE_DEVELOPER_DIR, or stop until a compatible image is available. No SDK gate was bypassed.'; exit 1;
+              echo '::error title=Selected diagnostic Xcode::Selected Xcode failed first-launch, compiler or upstream SDK checks. No SDK gate was bypassed.'; exit 1;
             }
           [[ "$(make --no-print-directory print-version)" == 0.4.10 ]] || {
             echo '::error::Unexpected diagnostic App version.'; exit 1;

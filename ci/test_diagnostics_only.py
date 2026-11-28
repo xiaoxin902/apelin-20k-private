@@ -31,7 +31,7 @@ FLOW = ROOT / '.github/workflows/apelin-git-diagnostics.yml'
 class DiagnosticsOnlyWorkflowTests(unittest.TestCase):
     def test_explicit_manual_mode_and_fixed_official_source(self):
         text = FLOW.read_text()
-        for expected in ('workflow_dispatch:', 'default: diagnostics-only', 'runs-on: macos-latest',
+        for expected in ('workflow_dispatch:', 'default: diagnostics-only', 'runs-on: xcode-27',
                          '55582a621ddc40e7d7cff13c8339669135a984f6',
                          'fdd68f4ac22d63ce4c68a77d3f66af33ded77bfc',
                          'apelin-0.4.10-git-push-diagnostics.patch',
