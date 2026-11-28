@@ -35,7 +35,7 @@ class DiagnosticsOnlyWorkflowTests(unittest.TestCase):
                          '55582a621ddc40e7d7cff13c8339669135a984f6',
                          'fdd68f4ac22d63ce4c68a77d3f66af33ded77bfc',
                          'apelin-0.4.10-git-push-diagnostics.patch',
-                         'check_diagnostics_dependencies.py .', 'make harness', 'make old-runtime',
+                         'check_diagnostics_dependencies.py .', 'run_diagnostic_harness.py', 'make old-runtime',
                          'make deb-rootless', 'make sdk-tier', 'if-no-files-found: error',
                          'apelin-v0.4.10-git-diagnostics-only-rootless-', 'SHA256SUMS'):
             self.assertIn(expected, text)

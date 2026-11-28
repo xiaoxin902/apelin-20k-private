@@ -312,10 +312,10 @@ index 895530c0c11c7476ab1634746d201f54cc81a8d9..87547848f9ed7f40a5b7538c29a7f517
                  remote: request.remote,
 diff --git a/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift b/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift
 new file mode 100644
-index 0000000000000000000000000000000000000000..59f7f76e5ba28713e73fdacca4712c6e05285d7e
+index 0000000000000000000000000000000000000000..f8fb799d2af7e98954f97bcc00513453ffb87634
 --- /dev/null
 +++ b/Packages/ApelinAgent/Tests/ApelinAgentWorkerTests/GitPushDiagnosticsBackendTests.swift
-@@ -0,0 +1,45 @@
+@@ -0,0 +1,46 @@
 +import ApelinAgent
 +@testable import ApelinAgentWorker
 +import ApelinCore
@@ -343,6 +343,7 @@ index 0000000000000000000000000000000000000000..59f7f76e5ba28713e73fdacca4712c6e
 +        } catch let failure as GitToolFailure {
 +            #expect(failure.diagnostics == diagnostics)
 +            #expect(!failure.message.contains("remote has commits"))
++            #expect(!failure.message.contains("compare the branches"))
 +            #expect(failure.message.contains("never a reason to force"))
 +        }
 +    }
@@ -837,6 +838,25 @@ index aa080570b17fcb90df3a61db22ec97a11b4cf238..5640c7c45071c9dd78c3beb75b474e46
      }
  
      public static func unimplemented(_ operation: AppOperation) -> ApelinError {
+diff --git a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitForcePushServiceTests.swift b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitForcePushServiceTests.swift
+index 5b5902889afab671a28bdf5c3d8fcfdc76a036ab..0e2b9579c0a964e1b1038e42643e078504656a60 100644
+--- a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitForcePushServiceTests.swift
++++ b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitForcePushServiceTests.swift
+@@ -102,8 +102,13 @@
+         let git = diverged.git
+         let ordinary = try git.preparePush(GitPushRequest(projectID: id))
+         XCTAssertThrowsError(try git.push(ordinary, reporter: .silent)) {
+-            XCTAssertEqual(GitService.apelinError($0).reason?.rawValue, "rejected", "never forced without a lease")
++            XCTAssertEqual(GitService.apelinError($0).reason?.rawValue, "notFastForward", "never forced without a lease")
+         }
++        XCTAssertEqual(
++            try diverged.seed.fetch(comparing: "main").comparison?.remote,
++            diverged.theirs,
++            "the refused ordinary push must not change the remote branch",
++        )
+ 
+         let log = EventLog()
+         let lease = GitPushLease(expectedCommit: diverged.theirs, localCommit: diverged.mine)
 diff --git a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitPushDiagnosticMappingTests.swift b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitPushDiagnosticMappingTests.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..16dfadd4b0947ca6f82a36f7e4b1596e4cb7f407
@@ -865,6 +885,19 @@ index 0000000000000000000000000000000000000000..16dfadd4b0947ca6f82a36f7e4b1596e
 +        XCTAssertEqual(auth.gitDiagnostics, evidence)
 +    }
 +}
+diff --git a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitRemoteTests.swift b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitRemoteTests.swift
+index 8eb6f2aacbb49bd509748f0b8621921284f8a101..b76bd2668a3b1ce42d8fa6859851affc5bcf7186 100644
+--- a/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitRemoteTests.swift
++++ b/Packages/ApelinKit/Tests/ApelinEnvironmentTests/GitRemoteTests.swift
+@@ -362,7 +362,7 @@
+         try seed.commit(message: "Diverge", author: author)
+         XCTAssertThrowsError(try seed.push()) { error in
+             XCTAssertEqual(GitService.apelinError(error).code, .conflict)
+-            XCTAssertEqual(GitService.apelinError(error).reason?.rawValue, "rejected")
++            XCTAssertEqual(GitService.apelinError(error).reason?.rawValue, "notFastForward")
+         }
+         XCTAssertThrowsError(try seed.pull()) { error in
+             XCTAssertEqual(GitService.apelinError(error).code, .conflict)
 diff --git a/Packages/ApelinKit/Tests/ApelinGitTests/GitRemoteDiagnosticTests.swift b/Packages/ApelinKit/Tests/ApelinGitTests/GitRemoteDiagnosticTests.swift
 new file mode 100644
 index 0000000000000000000000000000000000000000..4f61d4221df8422a68a8850d4488b4d44c807605

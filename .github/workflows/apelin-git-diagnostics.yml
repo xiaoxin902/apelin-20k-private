@@ -101,7 +101,7 @@ jobs:
           command -v zstd >/dev/null || formulae+=(zstd)
           if (( ${#formulae[@]} )); then brew install "${formulae[@]}"; fi
       - name: Run official harness including diagnostic fixtures
-        run: make harness SWIFTPM_SCRATCH="${RUNNER_TEMP:?}/diagnostic-spm-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+        run: python3 -B ../patches/ci/run_diagnostic_harness.py
       - name: Run official old iOS runtime checks
         run: make old-runtime
       - name: Build and verify diagnostic rootless package

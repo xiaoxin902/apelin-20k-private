@@ -117,6 +117,57 @@ cannot conjure SDK 27.1 on an image that lacks it. The runner change and probe
 logic still need a fresh manual GitHub run; no build success is inferred from
 the official inventory or the mocked tests.
 
+## Harness failure on Xcode 27 (2026-11-28)
+
+Run [46131293160](https://github.com/xiaoxin902/apelin-20k-private/actions/runs/46131293160)
+at `63680d8a4939899d965193294875fbfeabf947ed` passed SDK selection,
+upstream SDK tier and translations. Notices explicitly listed real iOS and
+Simulator SDKs 27.1 and 27.2. The official harness then failed; old-runtime,
+rootless package and artifact steps were skipped. Available annotations
+contain only exit code 2, not the failing XCTest assertion. The screenshot
+reported ApelinEnvironmentTests failure, which is not enough to identify
+which test or root cause. Full logs were not read through the API.
+
+The wrapper `ci/run_diagnostic_harness.py` runs the same complete
+make harness target, prints bounded sanitized lines and adds up to 20
+failure-evidence annotations while returning the actual process exit code.
+It creates no raw log artifact and does not skip or filter test targets.
+Synthetic subprocess tests verify code 2 stays code 2 and successful runs
+stay successful. A fresh cloud run is still required to verify this wrapper
+against the complete official harness.
+The complete Actions log subsequently supplied to the parent conversation
+identified exactly two XCTest failures among 223 ApelinEnvironmentTests:
+`GitForcePushServiceTests.testAForcedPushOverwritesTheBranchAndSaysWhatItReplaced`
+and `GitRemoteTests.testFetchPullAndPushThroughTheService`. Both expected
+`rejected` but received `notFastForward`. The parent conversation also verified these actual cloud passes in that
+complete log: all 11 GitRemoteDiagnosticTests methods, the complete
+ApelinGitTests.xctest suite, GitPushDiagnosticsWireTests' old/structured
+round-trip test, and GitPushDiagnosticMappingTests' failure-kind mapping
+test. Thus the diagnostic Git/protocol/mapping code did compile and those
+fixtures executed successfully on this run. This is not evidence that all
+Agent backend/tool fixtures ran: the harness stopped in ApelinEnvironmentTests
+before later package stages. Earlier statements that all diagnostic Swift
+tests were unexecuted describe only the pre-CI state.
+
+The source fixtures create truly
+diverged local branches, so the diagnostic patch's explicit libgit2
+non-fast-forward classification is appropriate; the two old expectations
+were not adapted. The local fix updates only those expectations and adds an
+assertion that the refused ordinary push left the remote branch unchanged.
+The subsequent lease-only forced push assertions remain intact. The GH013
+mapping test still requires `rejected`, and its backend fixture prohibits
+both an assumed remote-ahead statement and a branch-comparison hint.
+
+Caller review found `ApelinError.Reason` is open-ended, not an exhaustive
+new enum case; GitService maps the explicit libgit2 signal and GitFailure
+recognizes it. No UI Git reason switch or automatic force behavior was
+found in the targeted search. This is static compatibility evidence, not a
+complete caller audit. The two Swift fixtures must pass in a fresh CI run;
+local source/patch checks cannot execute XCTest on this device.
+
+No further screenshot is required to explain those two failures. No failing
+target is disabled to manufacture a package.
+
 ## Checks
 
 Generate from ignored fixtures:

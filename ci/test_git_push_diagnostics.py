@@ -35,6 +35,16 @@ class GitPushDiagnosticContractTests(unittest.TestCase):
         self.assertNotIn('fatalError(', additions)
         self.assertNotIn('git_push(', additions)
 
+    def test_known_nonfastforward_service_fixtures_keep_the_no_force_invariant(self):
+        text = PATCH.read_text(encoding='utf-8')
+        for name in ('GitForcePushServiceTests.swift', 'GitRemoteTests.swift'):
+            self.assertIn('ApelinEnvironmentTests/' + name, text)
+        self.assertIn('+            XCTAssertEqual(GitService.apelinError($0).reason?.rawValue, "notFastForward", "never forced without a lease")', text)
+        self.assertIn('the refused ordinary push must not change the remote branch', text)
+        self.assertIn('+            XCTAssertEqual(GitService.apelinError(error).reason?.rawValue, "notFastForward")', text)
+        self.assertIn('XCTAssertEqual(unknown.reason?.rawValue, "rejected")', text)
+        self.assertIn('#expect(!failure.message.contains("compare the branches"))', text)
+
     def test_standalone_patch_is_not_activated_in_antigravity_workflow(self):
         workflow = (ROOT / '.github/workflows/apelin-rootless.yml').read_text()
         self.assertNotIn('git-push-diagnostics.patch', workflow)
