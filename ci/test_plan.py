@@ -14,7 +14,6 @@ class PlanTests(unittest.TestCase):
     sha = "a" * 40
     versions = ["v0.4.10", "v0.4.11", "v0.5.0", "v0.5.1"]
     fallback = "apelin-0.4.10-instructions-20k.patch"
-    original_persona = "apelin-0.4.10-ai-persona.patch"
 
     def setUp(self):
         root = tempfile.TemporaryDirectory()
@@ -38,26 +37,21 @@ class PlanTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             return plan.plan(self.versions if tags is None else tags, pinned or {}, manual, fingerprint)
 
-    def test_selects_a_20k_default_but_never_reuses_an_unreviewed_persona(self):
-        self.put(self.original_persona)
+    def test_selects_a_version_specific_20k_patch_or_fallback(self):
         self.put("apelin-0.5.0-instructions-20k.patch")
-        self.put("apelin-0.5.0-ai-persona.patch")
         self.put("apelin-0.5.1-instructions-20k.patch")
         jobs, problems = self.plan()
         self.assertEqual(problems, [])
-        self.assertEqual([(j["patch"], j["persona_patch"]) for j in jobs], [
-            (self.fallback, self.original_persona),
-            (self.fallback, ""),
-            ("apelin-0.5.0-instructions-20k.patch", "apelin-0.5.0-ai-persona.patch"),
-            ("apelin-0.5.1-instructions-20k.patch", ""),
+        self.assertEqual([j["patch"] for j in jobs], [
+            self.fallback,
+            self.fallback,
+            "apelin-0.5.0-instructions-20k.patch",
+            "apelin-0.5.1-instructions-20k.patch",
         ])
-        self.put("apelin-0.4.11-ai-persona.patch")
-        jobs, _ = self.plan(["v0.4.11"])
-        self.assertEqual((jobs[0]["patch"], jobs[0]["persona_patch"]),
-                         (self.fallback, "apelin-0.4.11-ai-persona.patch"))
+        self.assertTrue(all(set(job) == {"tag", "commit", "patch", "patch_sha256", "artifact"}
+                            for job in jobs))
 
     def test_scheduled_dedupe_manual_rebuild_and_digest_changes(self):
-        self.put(self.original_persona)
         original, _ = self.plan(["v0.4.10"])
         key = original[0]["artifact"]
         self.artifacts.side_effect = lambda name: name == key
@@ -65,20 +59,12 @@ class PlanTests(unittest.TestCase):
         self.artifacts.reset_mock()
         self.assertEqual(self.plan(["v0.4.10"], manual=True), (original, []))
         self.artifacts.assert_not_called()
-        self.put(self.original_persona, "revised persona")
+        self.put(self.fallback, "revised 20k")
         changed, _ = self.plan(["v0.4.10"])
         self.assertNotEqual(changed[0]["artifact"], key)
-        self.assertNotEqual(changed[0]["persona_sha256"], original[0]["persona_sha256"])
-        self.assertEqual(changed[0]["patch_sha256"], original[0]["patch_sha256"])
+        self.assertNotEqual(changed[0]["patch_sha256"], original[0]["patch_sha256"])
         self.assertNotEqual(self.plan(["v0.4.10"], fingerprint="new runner")[0][0]["artifact"],
                             changed[0]["artifact"])
-        self.put(self.fallback, "revised 20k")
-        base_changed, _ = self.plan(["v0.4.10"])
-        self.assertNotEqual(base_changed[0]["artifact"], changed[0]["artifact"])
-        (self.root / self.original_persona).unlink()
-        removed, _ = self.plan(["v0.4.10"])
-        self.assertNotEqual(removed[0]["artifact"], base_changed[0]["artifact"])
-        self.assertEqual(removed[0]["persona_sha256"], "")
 
     def test_moved_pin_does_not_block_other_tags_or_reuse_artifacts(self):
         jobs, problems = self.plan(self.versions[:2], pinned={"v0.4.10": "b" * 40})

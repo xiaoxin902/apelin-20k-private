@@ -104,23 +104,15 @@ def plan(tags, pinned, manual, fingerprint):
             problems.append(f"{tag}: upstream tag does not resolve to the pinned commit {pinned[tag]}")
             continue
         digest = hashlib.sha256(patch.read_bytes()).hexdigest()
-        # Persona is opt-in per reviewed tag. Unlike 20k it never falls back
-        # across versions: it touches the App UI and the agent prompt path.
-        persona = ROOT / f"apelin-{tag[1:]}-ai-persona.patch"
-        persona_name = persona.name if persona.is_file() else ""
-        persona_digest = hashlib.sha256(persona.read_bytes()).hexdigest() if persona_name else ""
-        chain = [[patch.name, digest]]
-        if persona_name:
-            chain.append([persona_name, persona_digest])
-        key_input = json.dumps([actual, chain, fingerprint], separators=(",", ":"))
+        key_input = json.dumps([actual, patch.name, digest, fingerprint], separators=(",", ":"))
         key = hashlib.sha256(key_input.encode()).hexdigest()
         name = f"apelin-{tag}-rootless-{key}"
         if not manual and has_artifact(name):
             print(f"{tag}: valid artifact already exists")
             continue
-        print(f"{tag}: plan {actual} with " + " then ".join(filename for filename, _ in chain))
-        jobs.append({"tag": tag, "commit": actual, "patch": patch.name, "patch_sha256": digest,
-                     "persona_patch": persona_name, "persona_sha256": persona_digest, "artifact": name})
+        print(f"{tag}: plan {actual} with {patch.name}")
+        jobs.append({"tag": tag, "commit": actual, "patch": patch.name,
+                     "patch_sha256": digest, "artifact": name})
     if len(jobs) > 256:
         raise ValueError("more than 256 builds pending; dispatch individual releases, then try again")
     return jobs, problems

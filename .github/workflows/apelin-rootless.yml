@@ -33,17 +33,6 @@ jobs:
       pending: ${{ steps.plan.outputs.pending }}
       problems: ${{ steps.plan.outputs.problems }}
     steps:
-      - name: Require a private repository and its default branch
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          repository="$(gh api "repos/$GITHUB_REPOSITORY")"
-          private="$(jq -r '.visibility == "private"' <<< "$repository")"
-          branch="$(jq -er '.default_branch' <<< "$repository")"
-          if [[ "$private" != true || "$GITHUB_REF" != "refs/heads/$branch" ]]; then
-            echo '::error::Run this workflow only on the default branch of a private repository.'
-            exit 1
-          fi
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
@@ -95,8 +84,6 @@ jobs:
       TAG: ${{ matrix.tag }}
       UPSTREAM_COMMIT: ${{ matrix.commit }}
       PATCH_SHA256: ${{ matrix.patch_sha256 }}
-      PERSONA_FILE: ${{ matrix.persona_patch }}
-      PERSONA_SHA256: ${{ matrix.persona_sha256 }}
       HOMEBREW_NO_AUTO_UPDATE: '1'
       HOMEBREW_NO_INSTALL_CLEANUP: '1'
       HOMEBREW_NO_ANALYTICS: '1'
@@ -111,7 +98,7 @@ jobs:
           ref: ${{ matrix.commit }}
           persist-credentials: false
           path: upstream
-      - name: Verify the upstream commit and apply the selected patches in order
+      - name: Verify the upstream commit and apply the selected 20k patch
         env:
           PATCH_FILE: ${{ matrix.patch }}
         run: |
@@ -121,24 +108,13 @@ jobs:
           [[ "$PATCH_FILE" == "apelin-${TAG#v}-instructions-20k.patch" || "$PATCH_FILE" == apelin-0.4.10-instructions-20k.patch ]] || {
             echo '::error::Unexpected 20k patch basename.'; exit 1;
           }
-          [[ ( -z "$PERSONA_FILE" && -z "$PERSONA_SHA256" ) ||
-              ( "$PERSONA_FILE" == "apelin-${TAG#v}-ai-persona.patch" && -n "$PERSONA_SHA256" ) ]] || {
-            echo '::error::Unexpected AI persona patch selection.'; exit 1;
+          patch="../patches/${PATCH_FILE:?}"
+          [[ "$PATCH_SHA256" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Invalid patch digest.'; exit 1; }
+          printf '%s  %s\n' "$PATCH_SHA256" "$patch" | shasum -a 256 -c -
+          git apply --check --index --whitespace=error-all "$patch" || {
+            echo "::error::$PATCH_FILE does not apply cleanly to $TAG; add a compatible version-specific patch."; exit 1;
           }
-          apply_patch() {
-            local filename="$1" digest="$2" patch
-            patch="../patches/${filename:?}"
-            [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || { echo '::error::Invalid patch digest.'; exit 1; }
-            printf '%s  %s\n' "$digest" "$patch" | shasum -a 256 -c -
-            git apply --check --index --whitespace=error-all "$patch" || {
-              echo "::error::$filename does not apply cleanly to $TAG in the selected order; review the version-specific patch."; exit 1;
-            }
-            git apply --index --whitespace=error-all "$patch"
-          }
-          apply_patch "$PATCH_FILE" "$PATCH_SHA256"
-          if [[ -n "$PERSONA_FILE" ]]; then
-            apply_patch "$PERSONA_FILE" "$PERSONA_SHA256"
-          fi
+          git apply --index --whitespace=error-all "$patch"
           git diff --cached --check
       - name: Verify upstream translation coverage
         run: |
@@ -206,8 +182,6 @@ jobs:
           fi
           {
             printf 'Upstream: %s %s\n20k patch SHA-256: %s\n' "$TAG" "$UPSTREAM_COMMIT" "$PATCH_SHA256"
-            printf 'AI persona patch: %s\n' "${PERSONA_FILE:-not selected}"
-            if [[ -n "$PERSONA_FILE" ]]; then printf 'AI persona patch SHA-256: %s\n' "$PERSONA_SHA256"; fi
             xcodebuild -version
             printf 'iPhoneOS SDK: %s\n' "$(xcrun --sdk iphoneos --show-sdk-version)"
             printf 'Actions run: %s/%s/actions/runs/%s (attempt %s)\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"

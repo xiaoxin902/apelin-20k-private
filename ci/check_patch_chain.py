@@ -1,4 +1,4 @@
-"""Check the v0.4.10 patch chain against a clean pinned source snapshot.
+"""Verify the v0.4.10 20k patch against a clean pinned source snapshot.
 
 Usage: python3 -B ci/check_patch_chain.py /path/to/clean/Apelin
 No Git dependency, no writes to the snapshot, and no fuzzy hunks. CI still
@@ -13,8 +13,7 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-BASE = ROOT / "apelin-0.4.10-instructions-20k.patch"
-PERSONA = ROOT / "apelin-0.4.10-ai-persona.patch"
+PATCH = ROOT / "apelin-0.4.10-instructions-20k.patch"
 ZERO = "0" * 40
 DIFF = re.compile(r"^diff --git a/(\S+) b/\1\n", re.MULTILINE)
 HUNK = re.compile(r"@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
@@ -27,7 +26,6 @@ def blob(data):
 
 
 def lines(text):
-    # A Unicode line separator inside a string is not a patch line boundary.
     parts = text.split("\n")
     if parts.pop():
         raise ValueError("unterminated line")
@@ -95,23 +93,13 @@ def replay(patch, source, *, reverse=False):
 
 
 def main(snapshot):
-    paths = set(DIFF.findall(BASE.read_text(encoding="utf-8"))) | set(DIFF.findall(PERSONA.read_text(encoding="utf-8")))
+    paths = set(DIFF.findall(PATCH.read_text(encoding="utf-8")))
     original = {name: (snapshot / name).read_bytes() if (snapshot / name).is_file() else None for name in paths}
-    try:
-        replay(PERSONA, original)
-    except ValueError as error:
-        if "preimage mismatch" not in str(error):
-            raise
-    else:
-        raise ValueError("the persona must be applied after the 20k patch")
-    base = replay(BASE, original)
-    final = replay(PERSONA, base)
-    if replay(PERSONA, final, reverse=True) != base:
-        raise ValueError("removing persona did not restore the 20k state")
-    print("Verified official source → 20k → persona; persona rollback restores 20k.")
+    final = replay(PATCH, original)
+    if replay(PATCH, final, reverse=True) != original:
+        raise ValueError("removing the 20k patch did not restore the official source")
+    print("Verified official source → 20k; rollback restores the official source.")
 
-    # Use the same catalog checker as make check, without the InfoPlist
-    # .strings pass that requires Apple plutil. Check the actual patched bytes.
     check_catalog = runpy.run_path(str(snapshot / "Scripts/check-translations.py"))["check_catalog"]
     with tempfile.TemporaryDirectory() as directory:
         for name, body in sorted(final.items()):
@@ -124,7 +112,7 @@ def main(snapshot):
                 for problem in problems:
                     print(problem.replace(str(catalog), name, 1), file=sys.stderr)
                 raise SystemExit(65)
-    print("The upstream checker accepts all patched string catalogs.")
+    print("The upstream checker accepts the patched string catalog.")
 
 
 if __name__ == "__main__":
